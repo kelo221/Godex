@@ -12,7 +12,7 @@ import {
   type SubagentListEntry,
   type SubagentTaskStatus,
 } from "@zcode/contracts";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { RuntimeTaskRegistry, RuntimeTaskSnapshot } from "../runtime-task/registry.js";
 
@@ -21,6 +21,30 @@ const AGENT_ID_PATTERN = /^agent_[A-Za-z0-9-]{1,100}$/;
 
 export function isWellFormedAgentId(value: string): boolean {
   return AGENT_ID_PATTERN.test(value);
+}
+
+/**
+ * 存储清理删除子会话（父任务保留）时，清空 `<outputRoot>/<parent>/<agentId>/` 并留下的墓碑文件
+ * （adapters session-data-files `removeSubagentRecord`）。没有 metadata.json 的目录本来就不会被列出；
+ * 墓碑让 SendMessage 能说明原因，而不是回答「找不到」或尝试恢复一个已不存在的会话。
+ * 规格 docs/superpowers/specs/2026-12-07-storage-retention-and-compaction.md §2.7。
+ */
+export const SUBAGENT_PURGED_TOMBSTONE = "purged.json";
+
+export async function isAgentRecordPurged(
+  outputRootDir: string,
+  sessionId: SessionId,
+  agentId: string,
+): Promise<boolean> {
+  if (!isWellFormedAgentId(agentId)) return false;
+  try {
+    const parsed: unknown = JSON.parse(
+      await readFile(join(outputRootDir, sessionId, agentId, SUBAGENT_PURGED_TOMBSTONE), "utf8"),
+    );
+    return typeof parsed === "object" && parsed !== null;
+  } catch {
+    return false;
+  }
 }
 
 type SubagentIndexEntry = SubagentListEntry;
@@ -185,6 +209,13 @@ async function readSessionMetadataFiles(
 }
 
 async function readAgentMetadataFile(agentDir: string): Promise<AgentMetadataFile | undefined> {
+  // 存储清理先写墓碑再删其他文件：两步之间崩溃时 metadata.json 可能还在，墓碑优先（审查二 P2-3）。
+  try {
+    await stat(join(agentDir, SUBAGENT_PURGED_TOMBSTONE));
+    return undefined;
+  } catch {
+    // 没有墓碑：正常记录。
+  }
   let raw: string;
   try {
     raw = await readFile(join(agentDir, "metadata.json"), "utf8");

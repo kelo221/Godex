@@ -1,10 +1,9 @@
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { createProjectId, type ProjectId } from "@zcode/contracts";
 import { resolveProjectMemoryRoot } from "@zcode/core";
 
-export function getCliStorageRoot(storageRoot: string): string {
-  return basename(storageRoot) === "cli" ? storageRoot : join(storageRoot, "cli");
-}
+// 唯一定义在 adapters：一次性存储维护命令（不加载 bootstrap）也要按同一规则定位 CLI 存储根。
+export { getCliStorageRoot } from "@zcode/adapters/storage";
 
 /** 子代理输出目录（output.txt、metadata.json）的根；runtime 写入与子代理投影读取共用。 */
 export function getSubagentOutputRootDir(cliStorageRoot: string): string {

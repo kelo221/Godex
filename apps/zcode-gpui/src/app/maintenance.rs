@@ -6,7 +6,11 @@ use crate::app::store::AppState;
 use gpui::{AppContext, Context};
 
 impl AppState {
-    pub(crate) fn start_maintenance(&self, cx: &mut Context<Self>) {
+    pub(crate) fn start_maintenance(&mut self, cx: &mut Context<Self>) {
+        // Storage retention runs once per app start, after startup settles (2026-12-07 spec).
+        self.schedule_auto_retention(cx);
+        // A compaction left running by an earlier GPUI keeps agents stopped until it exits.
+        self.watch_external_compaction(cx);
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_spawn(async {

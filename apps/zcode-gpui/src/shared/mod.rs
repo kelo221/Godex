@@ -38,6 +38,7 @@ pub(crate) mod settings_error;
 pub(crate) mod shortcut_runtime;
 pub(crate) mod shortcuts;
 pub(crate) mod sidebar_cache;
+pub(crate) mod storage_retention_setting;
 pub(crate) mod temp_attachments;
 pub(crate) mod theme;
 pub(crate) mod theme_colors;

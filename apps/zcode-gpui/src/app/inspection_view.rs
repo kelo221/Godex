@@ -116,7 +116,12 @@ impl RootView {
             && (self.settings.section != section || !self.settings.open);
         let entering_models = section == SettingsSection::Models
             && (self.settings.section != section || !self.settings.open);
+        let entering_storage = section == SettingsSection::Storage
+            && (self.settings.section != section || !self.settings.open);
         self.settings.section = section;
+        if entering_storage {
+            self.state.update(cx, |s, cx| s.refresh_storage_stats(cx));
+        }
         if entering_models {
             self.state
                 .update(cx, |s, cx| s.read_provider_settings(false, cx));

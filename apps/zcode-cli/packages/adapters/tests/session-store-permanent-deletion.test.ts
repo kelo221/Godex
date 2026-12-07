@@ -67,7 +67,7 @@ describe("永久删除迁移兼容", () => {
           values('message','kept',1,1,'{"text":"保留正文"}');
         insert into session_purge values('deleting','deleting','operation','["artifact"]','/work/example',null,'deleting');
         insert into session_purge values('deleted','deleted','operation','[]','/work/example',null,'deleted');
-        insert into session_runtime_presence values('kept','owner',123);
+        insert into session_runtime_presence(session_id,owner_id,process_id) values('kept','owner',123);
       `);
       return { db, options };
     } catch (error) {
@@ -122,9 +122,12 @@ describe("永久删除迁移兼容", () => {
       }
       db.prepare("delete from schema_migration where id=?").run(migrationId);
       const emptyHash = createHash("sha256").update("[]").digest("hex");
+      // 0025 的补齐路径也重放 0027（审查二 P1-1），被上面一起删掉的扫描表与写入日志会以空表回来。
       const expectedContents = {
         session_purge: emptyHash,
         session_runtime_presence: emptyHash,
+        session_purge_scan: emptyHash,
+        session_purge_reference_log: emptyHash,
         ...contentHashes(db),
       };
       expect((await sqliteMigrations.migrate(db, SQLITE_MIGRATIONS, options)).applied).toEqual([
@@ -139,7 +142,9 @@ describe("永久删除迁移兼容", () => {
         "insert or ignore into session_purge values('deleted','deleted','operation','[]','/work/example',null,'deleted')",
       );
       expect(() =>
-        db.exec("insert into session_runtime_presence values('deleted','owner',123)"),
+        db.exec(
+          "insert into session_runtime_presence(session_id,owner_id,process_id) values('deleted','owner',123)",
+        ),
       ).toThrow("session-data.deleting");
       expect(() =>
         db.exec(

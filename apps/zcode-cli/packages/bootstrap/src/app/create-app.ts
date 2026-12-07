@@ -62,7 +62,10 @@ import {
 
 import { createModelAdapter } from "../model-factory.js";
 import { StartupTimer, startupNow } from "../startup-logging.js";
-import { scheduleStartupLogRetentionCleanup } from "../log-retention.js";
+import {
+  scheduleStartupLogRetentionCleanup,
+  scheduleStartupModelIoRetention,
+} from "../log-retention.js";
 import type {
   PrepareUserExecutionBoundary,
   ResumeOptions,
@@ -251,6 +254,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
   let providerModelRuntime: ApiProviderModelRuntime | undefined;
   let ownedMcpPort: McpPort | undefined;
   let standaloneSessionControl: CliSessionControlRuntime | undefined;
+  let releaseRuntimePresence: (() => Promise<void>) | undefined;
   try {
     const storageRoot = resolvePath(configResult.config.storage.dir);
     const cliStorageRoot = getCliStorageRoot(storageRoot);
@@ -307,8 +311,13 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     const ownsSessionStore = options.sessionStore === undefined;
     const sessionStore =
       options.sessionStore ?? (await openStartupSessionStore(configResult, startupTimer));
-    // 独立 CLI/TUI 同样登记持有关系，其他 App 进程不能把未加载误判为全局空闲。
-    if (ownsSessionStore) await sessionStore.registerSessionRuntime?.(sessionId);
+    // 每个物化的会话 runtime 都登记驻留（审查 P2-12）：原先只在自带 store 时登记，借用协议服务
+    // store 的 App（独立根、未走 materializeSessionRecord 的入口）对保留期清理与压缩不可见。
+    // store 按会话引用计数，与 materializeSessionRecord 的登记叠加安全；session facade close 时释放。
+    await sessionStore.registerSessionRuntime?.(sessionId);
+    releaseRuntimePresence = async () => {
+      await sessionStore.unregisterSessionRuntime?.(sessionId);
+    };
     let sessionControl = options.sessionControl;
     let standaloneRootProvenance: "new-independent-root" | "unverified-history" =
       "unverified-history";
@@ -1119,6 +1128,13 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       workingDirectory,
     });
     scheduleStartupLogRetentionCleanup(loggerFactory, logger);
+    scheduleStartupModelIoRetention({
+      cliStorageRoot,
+      env: options.env ?? process.env,
+      logger,
+      isFullRetentionEnabled: () => modelAdapter.isModelIoFullRetentionEnabled(),
+      liveSessionIds: () => sessionStore.listLiveRuntimeSessionIds?.(),
+    });
     const inputFacade = createInputFacade({
       cliDefaultSelection,
       artifactStore,
@@ -1680,6 +1696,9 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     return app;
   } catch (error) {
     await standaloneSessionControl?.close();
+    // 启动失败的 App 不会返回给调用方，没人再 close 它；驻留登记必须在这里释放，否则共享 store 的
+    // 进程会一直把该会话报告为在用。
+    await releaseRuntimePresence?.().catch(() => undefined);
     providerModelRuntime?.dispose();
     void modelTelemetry.shutdown().catch(() => undefined);
     void ownedNodeReplBrowserBroker?.close();

@@ -213,14 +213,20 @@ pub fn spawn_connection(launch: &BackendLaunch, workspace: &Path) -> std::io::Re
     let backlog = EventBacklog::new(crate::backend::backlog::MAX_PROTOCOL_BACKLOG_BYTES);
     let log_backlog = EventBacklog::new(MAX_LOG_BACKLOG_BYTES);
 
+    let killed_by_gpui = Arc::new(AtomicBool::new(false));
+    let stop_requested = killed_by_gpui.clone();
     std::thread::spawn(move || {
         for line in in_rx {
             let mut bytes = line.into_bytes();
             bytes.push(b'\n');
             if stdin.write_all(&bytes).and_then(|_| stdin.flush()).is_err() {
-                break;
+                return;
             }
         }
+        // The channel closed: GPUI dropped the sender to stop this backend gracefully
+        // (`graceful_stop.rs`). Dropping `stdin` here sends the EOF; an exit that follows is
+        // GPUI-initiated, not a crash.
+        stop_requested.store(true, Ordering::SeqCst);
     });
 
     let out_tx = ev_tx.clone();
@@ -249,7 +255,6 @@ pub fn spawn_connection(launch: &BackendLaunch, workspace: &Path) -> std::io::Re
     });
 
     let started = std::time::Instant::now();
-    let killed_by_gpui = Arc::new(AtomicBool::new(false));
     #[cfg(windows)]
     let kill = make_kill(&child);
     #[cfg(windows)]

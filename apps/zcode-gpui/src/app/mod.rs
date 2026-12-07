@@ -127,6 +127,9 @@ mod settings_shell_tests;
 #[cfg(test)]
 mod settings_shortcut_bindings_tests;
 pub(crate) mod settings_shortcuts;
+mod settings_storage;
+#[cfg(test)]
+mod settings_storage_tests;
 mod settings_system_prompt;
 #[cfg(test)]
 mod settings_system_prompt_tests;
@@ -141,6 +144,11 @@ mod sidebar_warm;
 #[cfg(test)]
 mod slash_catalog_controls_tests;
 mod stop_button;
+pub(crate) mod storage_compaction;
+mod storage_forget;
+pub(crate) mod storage_maintenance;
+pub(crate) mod storage_maintenance_process;
+pub(crate) mod storage_process_identity;
 pub(crate) mod store;
 mod store_workspaces;
 pub(crate) mod subagent_profiles;

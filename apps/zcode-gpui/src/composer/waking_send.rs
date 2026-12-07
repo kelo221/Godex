@@ -165,6 +165,28 @@ impl AppState {
         cx.notify();
     }
 
+    /// Storage cleanup purged the task a parked send waits for: it will never load, so give
+    /// up now. The text goes to the project's new-chat draft (where the UI lands), not to
+    /// the purged task's draft slot, which nothing reads any more (review 2 P2-2).
+    pub(crate) fn give_up_waking_send_for_purged(
+        &mut self,
+        purged: &std::collections::HashSet<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(parked) = self.waking_send.as_mut() else {
+            return;
+        };
+        if !parked
+            .session
+            .as_deref()
+            .is_some_and(|sid| purged.contains(sid))
+        {
+            return;
+        }
+        parked.submission.draft_key = format!("draft:{}", parked.submission.workspace);
+        self.give_up_waking_send("the task was removed by storage cleanup", cx);
+    }
+
     /// The strip shows only while viewing the parked target.
     pub(crate) fn waking_send_visible(&self) -> bool {
         self.waking_send.is_some()

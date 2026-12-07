@@ -22,6 +22,7 @@ impl AppState {
             || self.handle_secrets_response(ws_key, id, &error, cx)
             || self.handle_provider_settings_response(ws_key, id, &result, &error, cx)
             || self.handle_auto_compact_response(ws_key, id, &result, &error)
+            || self.handle_missing_transcript_response(ws_key, id, &error)
         {
             return;
         }
@@ -124,8 +125,7 @@ impl AppState {
             cx.notify();
             return;
         }
-        // Take the pending entry (workspace borrow must end before we mutate
-        // conversations below).
+        // Take the pending entry (workspace borrow must end before we mutate conversations below).
         let Some(pending) = self.ws_mut(ws_key).and_then(|ws| ws.pending.remove(&id)) else {
             return;
         };

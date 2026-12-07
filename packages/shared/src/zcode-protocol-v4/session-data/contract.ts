@@ -50,6 +50,19 @@ export const v4SessionDataPurgeResultSchema = z
   .strict();
 export type V4SessionDataPurgeResult = z.infer<typeof v4SessionDataPurgeResultSchema>;
 
+/**
+ * 保留期清理在一次性进程里删除会话后，Host 通知每个已启动的 CLI 把它们从 sessions-index 投影移除
+ * （docs/superpowers/specs/2026-12-07-storage-retention-and-compaction.md §2.6）。幂等。
+ */
+export const v4SessionDataForgetParamsSchema = z
+  .object({ sessionIds: z.array(z.string().min(1)).max(100_000) })
+  .strict();
+export type V4SessionDataForgetParams = z.infer<typeof v4SessionDataForgetParamsSchema>;
+export const v4SessionDataForgetResultSchema = z
+  .object({ forgotten: z.number().int().nonnegative() })
+  .strict();
+export type V4SessionDataForgetResult = z.infer<typeof v4SessionDataForgetResultSchema>;
+
 /** 归档永久删除：CLI 仅处理单个根及 owned tree，不接受目录级删除参数。 */
 export const v4SessionDeletionParamsSchema = z
   .object({

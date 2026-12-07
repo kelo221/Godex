@@ -2,7 +2,9 @@
 // 规格：docs/superpowers/specs/2026-10-24-project-management.md「彻底删除数据」。
 import type { SessionId } from "@zcode/contracts";
 import {
+  v4SessionDataForgetParamsSchema,
   v4SessionDataParamsSchema,
+  type V4SessionDataForgetResult,
   type V4SessionDataMeasureResult,
   type V4SessionDataParams,
   type V4SessionDataPurgeResult,
@@ -177,6 +179,20 @@ export async function purgeSessionData(
     failed: result.failed.length,
   });
   return result;
+}
+
+/**
+ * 保留期清理在一次性进程里删除会话后，本进程的 sessions-index 投影仍带着它们（投影只在首次订阅时从库播种），
+ * 下次快照会把已删任务带回列表。这里只移除投影，不碰库和文件；与 purge 成功后同一个 forgetIndexedSession。
+ */
+export function forgetSessionData(
+  context: ZCodeProtocolAgentServerContext,
+  rawParams: unknown,
+): V4SessionDataForgetResult {
+  const { sessionIds } = parseParams(v4SessionDataForgetParamsSchema, rawParams);
+  const unique = [...new Set(sessionIds)];
+  for (const sessionId of unique) context.v4Gateway?.forgetIndexedSession(sessionId);
+  return { forgotten: context.v4Gateway ? unique.length : 0 };
 }
 
 export { previewSessionDeletion, executeSessionDeletion } from "./permanent-deletion.js";

@@ -15,6 +15,8 @@ export function createExampleSessionDataFiles(
   return {
     measureSession: async (sessionId) => sessions[sessionId] ?? 0,
     removeSession: async (sessionId) => take(sessions, sessionId),
+    removeSubagentRecord: async (_parentSessionId, childSessionId) =>
+      take(sessions, `record:${childSessionId}`),
     measureMemory: async ({ workspacePath }) => memory[workspacePath] ?? 0,
     removeMemory: async ({ workspacePath }) => take(memory, workspacePath),
   };

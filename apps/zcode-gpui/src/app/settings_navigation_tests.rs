@@ -16,7 +16,7 @@ fn grouped_navigation_is_complete_unique_and_searchable() {
     );
     assert_eq!(SettingsSection::parse("not-a-section"), None);
     let sections = navigation_sections("");
-    assert_eq!(sections.len(), 16);
+    assert_eq!(sections.len(), 17);
     assert_eq!(
         sections[0],
         (SettingsGroup::Basics, SettingsSection::General)
@@ -68,7 +68,16 @@ fn grouped_navigation_is_complete_unique_and_searchable() {
     );
     assert_eq!(
         sections[15],
+        (SettingsGroup::DataAndStats, SettingsSection::Storage)
+    );
+    assert_eq!(
+        sections[16],
         (SettingsGroup::DataAndStats, SettingsSection::Phone)
+    );
+    assert_eq!(navigation_sections("存储")[0].1, SettingsSection::Storage);
+    assert_eq!(
+        SettingsSection::parse("storage"),
+        Some(SettingsSection::Storage)
     );
     for (_, section) in &sections {
         assert_eq!(

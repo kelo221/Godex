@@ -297,6 +297,13 @@ export function createSessionFacade(deps: CreateSessionFacadeDeps): SessionFacad
         // 所属工作实际收口后才释放依赖资源；进程退出预算由外层进程 owner 负责。
         const closed = await closeNamedResources(owners, deps.logger);
         for (const result of closed) if (result.status === "rejected") errors.push(result.reason);
+        // createApp 无论是否自带 store 都登记了驻留（审查 P2-12）；所属工作收口后释放本 App 的那一份。
+        // 借用的 store 不会随本 App 关闭，不释放就会让该会话在进程存活期间一直被视为在用。
+        try {
+          await deps.sessionStore.unregisterSessionRuntime?.(deps.sessionId);
+        } catch (error) {
+          errors.push(error);
+        }
         const closableSessionStore =
           deps.ownsSessionStore && isClosableSessionStore(deps.sessionStore)
             ? deps.sessionStore

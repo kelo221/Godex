@@ -105,6 +105,8 @@ impl AppState {
         self.draft_models.configs.remove(&format!("draft:{key}"));
         self.child_owner.retain(|_, (ws_key, _)| ws_key != key);
         self.workspace_configs.remove(key);
+        // Queued storage-cleanup forgets have no backend to go to any more (review 2 P2-2).
+        self.storage.pending_forget.remove(key);
         self.workspaces.retain(|w| w.key != key);
     }
 }

@@ -85,6 +85,7 @@ impl AppState {
             provider_settings: Default::default(),
             project_activity: Default::default(),
             sidebar_cache: Default::default(),
+            storage: Default::default(),
         }
     }
 }

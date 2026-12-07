@@ -145,6 +145,47 @@ describe("subagent id recovery", () => {
     expect(await readAgentMetadataSnapshot(outputRootDir, sessionId, "agent_../x")).toBeUndefined();
   });
 
+  it("explains that a subagent purged by storage cleanup can't be resumed and stops listing it", async () => {
+    const { context, internal, outputRootDir, sessionId } = await setup();
+    const port = internal.subagentPort;
+    const first = await port.run({
+      ...context,
+      agentType: "reviewer",
+      description: "Review",
+      parentToolCallId: "first",
+      prompt: "ORIGINAL_CHILD_INPUT",
+    });
+    expect(first.status).toBe("completed");
+    // 存储清理删除子会话后：记录目录只剩墓碑（adapters removeSubagentRecord），registry 也不再有它。
+    const agentDir = join(outputRootDir, sessionId, first.agentId);
+    const { readdir, rm } = await import("node:fs/promises");
+    // 墓碑先写、其余文件后删（审查二 P2-3）：留一个残留的 metadata.json，墓碑仍然优先。
+    for (const name of await readdir(agentDir))
+      if (name !== "metadata.json") await rm(join(agentDir, name), { force: true });
+    await writeFile(
+      join(agentDir, "purged.json"),
+      JSON.stringify({ agentId: first.agentId, reason: "storage-cleanup" }),
+    );
+    internal.runtimeTaskRegistry.remove(first.agentId);
+
+    const result = await port.sendMessage({
+      ...context,
+      to: first.agentId,
+      message: "hi",
+      summary: "hi",
+      parentToolCallId: "second",
+    });
+    expect(result.status).toBe("failed");
+    expect(result.message).toBe(
+      `Subagent ${first.agentId}'s transcript was removed by storage cleanup; it can't be resumed. Start a new Agent instead.`,
+    );
+    expect(
+      await readAgentMetadataSnapshot(outputRootDir, sessionId, first.agentId),
+    ).toBeUndefined();
+    const listed = (await port.listAgents(sessionId)) as SubagentListEntry[];
+    expect(listed.map((entry) => entry.agentId)).not.toContain(first.agentId);
+  });
+
   it("treats an agent left running by a dead process as stopped", async () => {
     const outputRootDir = await mkdtemp(join(tmpdir(), "zcode-subagent-id-recovery-"));
     const sessionId = createSessionId("crashed") as SessionId;

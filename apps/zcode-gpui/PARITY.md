@@ -36,6 +36,38 @@ limits below take precedence over the retained historical milestone requirements
 - Not ported: menu row descriptions, and the warning colour on the Full access trigger (the
   vendored ely menu host has neither).
 
+## Storage cleanup and database compaction (GPUI-only, 2026-12-07)
+
+Spec: `docs/superpowers/specs/2026-12-07-storage-retention-and-compaction.md`.
+
+- **Settings › Storage** (group "Data and statistics", desktop only): "Subagent transcripts"
+  (7/14/30/90 days, Off; default 14) and "Tasks" (30/90/180/365 days, Off; default 90), stored
+  as `gpuiStorageRetention` in `gpui_settings.json`; "Clean up now"; the database size,
+  reclaimable space and "Compact database".
+- **Automatic cleanup.** 90 s after start, once per app run, GPUI spawns the backend executable
+  as `storage-maintenance retention …` (a one-shot process, never inside an agent backend). The
+  CLI skips the run when the last one is younger than 20 h; "Clean up now" forces it. The report's
+  purged task IDs are removed from every workspace list, open conversation and
+  `gpui_sidebar_cache.json` and the per-session drafts; every started backend gets
+  `v4/storage/sessionData/forget` (≤ 500 IDs per request, failures logged), and a backend that
+  is still starting gets them once it has started.
+- **Compaction.** Enabled only when no agent is busy, no cleanup runs, no phone has a workspace
+  open, no RPC or browser request is pending and no backend is starting. GPUI unloads every
+  started backend, waits (up to 15 s) for their processes to exit, defers new spawns, runs
+  `storage-maintenance compact` (in-place `VACUUM`, under the CLI's maintenance lease), then
+  respawns every workspace it unloaded and any deferred one. While the compaction process runs,
+  `gpui_storage_compaction.json` in the data root names its pid; a GPUI started during a
+  detached compaction starts no backend until that process has exited. `busy`, `incomplete`
+  and `insufficient-disk` are shown as messages, not errors. Disabled when nothing is
+  reclaimable. Never on startup.
+- **Code**: `src/app/storage_maintenance.rs` (owner, event order),
+  `src/app/storage_maintenance_process.rs` (one-shot process, NDJSON reports),
+  `src/app/settings_storage.rs` (pane), `src/shared/storage_retention_setting.rs` (preference),
+  `src/backend/missing_transcript.rs` (purged subagent).
+- **Purged subagent transcript.** Opening a subagent whose session was purged shows "This
+  subagent's transcript is no longer stored (removed by storage cleanup)." in the read-only
+  child view; the `fault.subscribe.sessionNotFound` error raises no banner.
+
 ## Prompt cache lifetime (GPUI-only, 2026-11-03)
 
 - **What already happens.** The CLI marks the system prompt blocks and the newest
@@ -338,8 +370,9 @@ and `apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/` at v3.18.2.
 
 ## Idle agent unload keeps background work alive (2026-10-20, GPUI-only)
 
-- No Electron counterpart (Electron never unloads an agent). Every 30 s GPUI unloads (kills)
-  the CLI agent of a workspace that is not the active one, has no open phone view, no pending
+- No Electron counterpart (Electron never unloads an agent). Every 30 s GPUI unloads (closes
+  stdin so the CLI shuts down and closes its store, then kills after at most 1.5 s) the CLI
+  agent of a workspace that is not the active one, has no open phone view, no pending
   startup/browser command, nothing busy, and no user activity for `ZCODE_GPUI_IDLE_SECS`
   (default 600 s).
 - "Busy" means any of the workspace's sessions has: an active `phase` (`running`,

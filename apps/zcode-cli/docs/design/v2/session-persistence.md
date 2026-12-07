@@ -615,6 +615,15 @@ V4 `forkAssistant` 可带 `targetCwd: { cwd, childSessionId, worktreeCreation }`
 - 文件与行都删除成功后，才从所有 sessions-index 投影移除，防止下次快照把会话带回。
 - 库 `auto_vacuum = none`，删除行不收缩文件；返回的字节数只统计删除的文件。
 
+### 保留期自动清理与压缩（GCode，2026-12-07）
+
+规格：`docs/superpowers/specs/2026-12-07-storage-retention-and-compaction.md`。要点：
+
+- 由 GPUI 每次启动触发一次（另有「立即清理」），在独立的一次性进程 `storage-maintenance retention` 中执行，不在任何 Agent 后端里跑：`node:sqlite` 同步执行，整库引用扫描和数千棵树的删除会卡住该后端的事件循环。跨进程互斥靠 `local_setting` 维护租约行（保留期清理与压缩共用，带心跳），跨进程「在用」靠 `session_runtime_presence`（pid 为正整数且进程在运行即算存活；`heartbeat_at` 只作诊断，睡眠唤醒后心跳都是旧的）与待处理工作（`admitted` 输入、`active` 目标）。每个物化的会话 runtime 都登记驻留（不论是否拥有 store），store 按会话引用计数，每分钟按主键重新 upsert 自己的行。死进程的行由保留期清理与压缩在开始时清扫（持租约的短事务），被删会话的行随删行一起删除；GPUI 停后端时先关 stdin 让 CLI 正常关闭 store，至多 1.5 s 后才强杀。
+- 树的活动时间取整棵树 `max(time_created, time_updated, time_deleted, 最新 message.time_created)`，每项 `coalesce(…, 0)`；消息与 part 写入经 `touchSession` 推进 `time_updated`，最新消息时间只兜底旧数据。活动时间 ≤0 或非有限值的树一律保留。
+- 删除沿用永久删除的记账。顺序：持租约打开写入日志（`session_purge_scan`，迁移 0027 的 AFTER 触发器记下此后带附件 URI 的插入与更新）→ 规划 → 一次附件引用扫描（尚未准入任何树）→ 每批 ≤20 棵树：`begin immediate` 里校验租约、复核并写 `session_purge`（`deleting`，`retained_artifacts = '[]'`）→ 排空日志、重读记下的行 → 写入保留列表 → 删文件（含 `cli/agents/<父会话>/<agentId>/` 的 subagent 记录，先写 `purged.json` 墓碑）→ 删行并标记 `deleted`。任一时刻至多一批处于 `deleting`。准入后引用守卫只拒绝「新增」指向这些会话附件的引用（更新与 upsert 按原有引用数比较，迁移 0027/0028）。日志只由持租约的运行开关，崩溃留下的日志在没有存活租约时清掉。中断留下的 retention `deleting` 凭据下次重新扫描后补完（两条规则都关闭也补完）；手动彻底删除的凭据不碰。
+- 删除行仍不收缩文件。压缩只由用户在设置里触发：GPUI 先确认无 Agent 忙碌并卸载全部后端、等待其进程退出，再由一次性进程 `storage-maintenance compact` 持维护租约原地 `VACUUM`（不用 `VACUUM INTO` 换文件）。`wal_checkpoint(TRUNCATE)` 的 `busy` 非零：VACUUM 前返回 `busy`，之后返回 `incomplete`；磁盘不足返回 `insufficient-disk`（标明哪个卷），永不在启动时执行。
+
 ### 崩溃恢复
 
 恢复时不尝试恢复进程内 runner。

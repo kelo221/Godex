@@ -11,6 +11,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { ModelTextResult } from "@zcode/contracts";
 import { ZCODE_RUNTIME_ENV_KEY, normalizeZCodeRuntimeEnv } from "@zcode/shared";
+import {
+  isModelIoSessionFile,
+  selectModelIoFilesToPrune,
+} from "../storage/maintenance/model-io-retention.js";
 import { redactAnthropicRequestMetadata } from "./anthropic-request-metadata.js";
 import type { EnvRecord } from "./model-execution.js";
 import { sanitizeModelIODebugRecord } from "./runner-debug-redaction.js";
@@ -494,7 +498,8 @@ function writeModelIODebugRecord(
     // 生产态(rollout)做容量上限,避免长期运行把磁盘刷爆;开发态(debug)也保留更高的单文件上限。
     // 同一 session 之前每次模型请求都会新建一个完整上下文文件，形成三角形重复；
     // 现在改为一个 session 一个 JSONL 文件，新请求 append 到同文件，只有新 session 才参与淘汰。
-    if (!development && !fileExists) {
+    // 只有新建的是会话文件时才为它腾位置：no-session 文件不计数，为它轮转会无故删掉一个会话文件（审查 P2-13）。
+    if (!development && !fileExists && isModelIoSessionFile(fileName)) {
       rotateModelIOFiles(dir, MAX_ROLLOUT_FILES - 1);
     }
     const existingBytes = fileExists ? readFileSize(filePath) : 0;
@@ -534,39 +539,32 @@ function writeModelIODebugRecord(
   }
 }
 
-// 保证目录下 model-io-*.jsonl 文件数不超过 maxFiles(为本次新 session 文件留位时传 maxFiles-1)。
+// 保证目录下 model-io 会话文件数不超过 maxFiles(为本次新 session 文件留位时传 maxFiles-1)。
+// 选择规则与启动裁剪共用（storage/maintenance/model-io-retention.ts）：no-session 文件不计数也不淘汰，
+// 它已有单文件大小上限（规格 2026-12-07-storage-retention-and-compaction.md §6）。
 function rotateModelIOFiles(dir: string, maxFiles: number): void {
   let files: string[];
   try {
-    files = readdirSync(dir).filter(
-      (name) => name.startsWith("model-io-") && name.endsWith(".jsonl"),
-    );
+    files = readdirSync(dir).filter(isModelIoSessionFile);
   } catch {
     return; // 目录刚创建/读取失败,无需淘汰
   }
-
-  let removeCount = files.length - maxFiles;
-  if (removeCount <= 0) {
+  if (files.length <= maxFiles) {
     return;
   }
 
-  const oldestFirst = files
-    .map((name) => {
-      try {
-        return { name, mtimeMs: statSync(join(dir, name)).mtimeMs };
-      } catch {
-        return { name, mtimeMs: 0 };
-      }
-    })
-    .sort((left, right) => left.mtimeMs - right.mtimeMs)
-    .map((entry) => entry.name);
-  for (const name of oldestFirst) {
-    if (removeCount <= 0) break;
+  const entries = files.map((name) => {
+    try {
+      return { name, mtimeMs: statSync(join(dir, name)).mtimeMs };
+    } catch {
+      return { name, mtimeMs: 0 };
+    }
+  });
+  for (const name of selectModelIoFilesToPrune(entries, maxFiles)) {
     const filePath = join(dir, name);
     try {
       rmSync(filePath, { force: true });
       modelIOCompactionStates.delete(filePath);
-      removeCount -= 1;
     } catch {
       // 单个文件删除失败不阻断写入
     }

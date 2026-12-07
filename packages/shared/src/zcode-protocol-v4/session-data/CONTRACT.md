@@ -8,3 +8,4 @@
 - 大小只统计从磁盘真实删除的文件；数据库行删除不计入（库文件不收缩）。
 - purge 幂等：已不存在的会话按 0 字节删除成功。运行中的会话整棵保留并以 `kept`（`reason: "running"`）返回；附件仍被本次不删除的会话引用的会话整棵保留（`reason: "referenced"`）；文件删不掉的会话保留行，以 `failed` 返回错误码，供重试。
 - 方法名在 `transport.ts` 的 `V4_METHODS` 冻结；旧 CLI 返回 method-not-found，Host 据此隐藏选项。
+- `v4/storage/sessionData/forget`（`{sessionIds}` → `{forgotten}`）：别的进程（保留期清理的一次性进程）已删掉这些会话后，Host 通知每个已启动的 CLI 把它们从 sessions-index 投影移除；只动内存投影，不碰库和文件，幂等。规格：`docs/superpowers/specs/2026-12-07-storage-retention-and-compaction.md` §2.6。

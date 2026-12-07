@@ -57,6 +57,12 @@ pub(super) struct GpuiOnlySettings {
         rename = "gpuiPromptCacheByProvider"
     )]
     prompt_cache: Option<std::collections::BTreeMap<String, String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "gpuiStorageRetention"
+    )]
+    storage_retention: Option<serde_json::Value>,
 }
 
 impl GpuiOnlySettings {
@@ -71,6 +77,7 @@ impl GpuiOnlySettings {
             last_composer_model: settings.gpui_last_composer_model.take(),
             auto_compact: settings.gpui_auto_compact.take(),
             prompt_cache: settings.gpui_prompt_cache_by_provider.take(),
+            storage_retention: settings.gpui_storage_retention.take(),
         }
     }
 
@@ -99,6 +106,9 @@ impl GpuiOnlySettings {
         }
         if self.prompt_cache.is_some() {
             settings.gpui_prompt_cache_by_provider = self.prompt_cache;
+        }
+        if self.storage_retention.is_some() {
+            settings.gpui_storage_retention = self.storage_retention;
         }
     }
 

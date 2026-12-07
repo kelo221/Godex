@@ -90,6 +90,8 @@ pub(crate) enum PreferenceChange {
     ToolSearchMode(String),
     /// Provider ID and `5m` | `1h` | `off` (GPUI-only `gpuiPromptCacheByProvider`).
     PromptCache(String, String),
+    /// Storage retention policy (GPUI-only `gpuiStorageRetention`).
+    StorageRetention(crate::shared::storage_retention_setting::RetentionPolicy),
     Shortcut(String, Option<Vec<String>>),
     RecentProject(String),
     /// Forget a project (canonical key) from every persisted project list.
@@ -116,6 +118,7 @@ impl PreferenceChange {
             Self::CodemodeMode(mode) => settings.gpui_codemode = Some(mode.clone()),
             Self::ToolSearchMode(mode) => settings.tool_search_mode = Some(mode.clone()),
             Self::PromptCache(provider, mode) => settings.set_prompt_cache_mode(provider, mode),
+            Self::StorageRetention(policy) => settings.set_storage_retention(*policy),
             Self::Shortcut(id, bindings) => {
                 let overrides = settings.shortcut_bindings.get_or_insert_with(HashMap::new);
                 if let Some(bindings) = bindings {
@@ -166,6 +169,9 @@ impl PreferenceChange {
                         .contains(&mode.as_str()) =>
             {
                 Err(format!("Unknown prompt cache mode: {provider}/{mode}"))
+            }
+            Self::StorageRetention(policy) if !policy.is_valid() => {
+                Err(format!("Unknown storage retention choice: {policy:?}"))
             }
             Self::Shortcut(_, _) => {
                 let mut candidate = settings.clone();

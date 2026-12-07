@@ -6,6 +6,7 @@
 //! Connection event handling lives in backend/events.rs, outbound actions in
 //! backend/commands.rs / composer/config_cmds.rs.
 
+use crate::backend::graceful_stop::STOP_GRACE;
 use crate::backend::workspace::{WorkspaceHandle, WorkspacePurpose};
 use crate::conversation::model::ConversationState;
 use gpui::{AppContext, Context, Entity};
@@ -13,10 +14,9 @@ use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 
-/// The route cursor of the last frame applied on a topic: subscription
-/// generation, host log epoch and the applied seq. Continuity is judged
-/// against this exact triple — never against a topic-only seq (2026-10-05
-/// audit P0.1; canonical rule: controller.ts `isWindowHostControllerFrameGap`).
+/// The route cursor of the last frame applied on a topic: subscription generation, host log
+/// epoch and the applied seq. Continuity is judged against this exact triple — never against a
+/// topic-only seq (2026-10-05 audit P0.1; canonical rule: controller.ts `isWindowHostControllerFrameGap`).
 #[derive(Clone, Debug)]
 pub(crate) struct RouteCursor {
     pub(crate) subscription_id: String,
@@ -94,6 +94,7 @@ pub struct AppState {
     pub(crate) project_activity: crate::shared::project_activity::ProjectActivity,
     /// Last known rows and open folders (app/sidebar_warm.rs).
     pub(crate) sidebar_cache: crate::shared::sidebar_cache::SidebarCache,
+    pub(crate) storage: crate::app::storage_maintenance::StorageMaintenance,
 }
 
 impl AppState {
@@ -129,6 +130,7 @@ impl AppState {
             secrets: crate::secrets::SecretVault::for_app(remote),
             project_activity: Self::load_project_activity(remote),
             sidebar_cache: Self::load_sidebar_cache(remote),
+            storage: crate::app::storage_maintenance::StorageMaintenance::for_app(remote),
             workspaces: workspace_paths
                 .into_iter()
                 .map(|p| WorkspaceHandle::new(p, candidates.clone()))
@@ -202,14 +204,12 @@ impl AppState {
         crate::backend::flow_cmds::start_tail_poll(cx);
         // Startup sweep: paste temp files left behind by a crashed session.
         crate::shared::temp_attachments::scavenge_stale();
-        // gpui does not guarantee entity drops at process exit, so `Drop`
-        // alone can leave agents running where no kill-on-close job object
-        // exists (non-Windows, or a failed job assignment).
+        // gpui does not guarantee entity drops at exit, so `Drop` alone can leave agents
+        // running where no kill-on-close job object exists (non-Windows, failed assignment).
         cx.on_app_quit(|this, _cx| {
             this.shutdown_all_workspaces();
             this.flush_project_activity_now();
-            // Submitted pasted images may still be referenced by the backend
-            // until now; quit is the point where they can finally go.
+            // Submitted pasted images may be referenced by the backend until now; quit frees them.
             for path in this.retired_temp_files.drain(..) {
                 crate::shared::temp_attachments::delete_owned(&path);
             }
@@ -235,24 +235,21 @@ impl AppState {
         }
     }
 
-    /// Terminate all workspace agents cleanly.
+    /// Terminate all workspace agents cleanly: stdin EOF, then one shared grace before kills.
     pub fn shutdown_all_workspaces(&mut self) {
         self.profiles.shutdown();
         self.browser.shutdown(std::time::Instant::now());
         if let Some(voice) = &mut self.voice {
             voice.shutdown();
         }
-        for w in &mut self.workspaces {
-            w.shutdown();
-        }
+        let stops = self.workspaces.iter_mut().filter_map(|w| w.stop_for_quit());
+        crate::backend::graceful_stop::finish_all(stops.collect(), STOP_GRACE);
     }
 
-    /// Open a picked folder as a project workspace (Electron parity:
-    /// WorkspaceSidebar "+" → Open folder). Adds (or re-activates) the
-    /// workspace, spawns its agent, and best-effort persists it to
-    /// `setting.json` `recentProjects` — refused while the desktop runs (it
-    /// rewrites the file whole), in which case the project still exists for
-    /// this session.
+    /// Open a picked folder as a project workspace (Electron parity: WorkspaceSidebar "+" →
+    /// Open folder). Adds (or re-activates) the workspace, spawns its agent, and best-effort
+    /// persists it to `setting.json` `recentProjects` — refused while the desktop runs (it
+    /// rewrites the file whole), in which case the project still exists for this session.
     pub(crate) fn add_workspace(&mut self, raw: &Path, cx: &mut Context<Self>) {
         if let Some(isolated) = crate::shared::isolation::active()
             && !isolated.allows_workspace(raw)
@@ -289,6 +286,9 @@ impl AppState {
 
     /// Spawn the agent for a workspace if it isn't running (lazy start).
     pub(crate) fn spawn_workspace(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.storage.defer_spawn(key) {
+            return; // database compaction runs; replayed afterwards (app/storage_maintenance.rs)
+        }
         let Some(ws) = self.ws_mut(key) else {
             return;
         };

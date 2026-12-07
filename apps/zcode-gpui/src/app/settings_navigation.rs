@@ -46,6 +46,7 @@ impl SettingsSection {
             Self::CodeSearch => ("Code search", "代码搜索"),
             Self::Diagnostics => ("Diagnostics", "诊断"),
             Self::Usage => ("Usage stats", "使用统计"),
+            Self::Storage => ("Storage", "存储"),
             Self::Phone => ("Phone", "手机"),
         }
     }
@@ -69,6 +70,7 @@ impl SettingsSection {
             Self::CodeSearch => IconName::Search.path(),
             Self::Diagnostics => IconName::TriangleAlert.path(),
             Self::Usage => IconName::ChartColumn.path(),
+            Self::Storage => IconName::HardDrive.path(),
             Self::Phone => IconName::Smartphone.path(),
         }
     }
@@ -90,6 +92,7 @@ impl SettingsSection {
             Self::CodeSearch => "settings-code-search",
             Self::Diagnostics => "settings-diagnostics",
             Self::Usage => "settings-usage",
+            Self::Storage => "settings-storage",
             Self::Phone => "settings-phone",
         }
     }
@@ -121,6 +124,7 @@ pub(crate) fn navigation_sections(query: &str) -> Vec<(SettingsGroup, SettingsSe
         (AgentCapabilities, CodeSearch),
         (AgentCapabilities, Diagnostics),
         (DataAndStats, Usage),
+        (DataAndStats, Storage),
         (DataAndStats, Phone),
     ]
     .into_iter()
@@ -293,6 +297,7 @@ impl RootView {
                         | SettingsSection::Secrets
                         | SettingsSection::CodeSearch
                         | SettingsSection::Diagnostics
+                        | SettingsSection::Storage
                 )
             });
         }

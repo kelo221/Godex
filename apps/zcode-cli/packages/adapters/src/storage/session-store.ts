@@ -4,6 +4,7 @@ export {
   openStartupSqliteSessionStore,
   SqliteSessionStore,
 } from "./session-store/sqlite-session-store.js";
+export { getCliStorageRoot } from "./session-store/paths.js";
 export { createDwfJournalStore } from "./session-store/repositories/dwf-journal.js";
 // run 内省查询的类型住在 adapters 而不是 contracts：它们说的是 **journal 行**的词汇
 // （dwf_run 的列 + 时间戳），不是跨边界的工具载荷；而 bootstrap 已经依赖 @zcode/adapters，

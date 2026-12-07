@@ -1827,6 +1827,19 @@ describe("AiSdkModelAdapter", () => {
       expect(files.some((f) => f.includes("sess_00"))).toBe(false);
       expect(files.some((f) => f.includes("sess_01"))).toBe(false);
       expect(files.some((f) => f.includes("sess_04"))).toBe(true);
+
+      // 新建 no-session 文件不为它轮转：它不计数，不能因此删掉一个会话文件。
+      for await (const _event of executeAdapterStreamText(adapter, {
+        providerId: "test" as never,
+        modelId: "model-a" as never,
+        messages: [{ role: "user", content: "Ping" }],
+      })) {
+        // drain
+      }
+      const withNoSession = (await readdir(debugDir)).sort();
+      expect(withNoSession).toHaveLength(4);
+      expect(withNoSession).toContain("model-io-no-session.jsonl");
+      expect(withNoSession.some((f) => f.includes("sess_02"))).toBe(true);
     } finally {
       await rm(debugDir, { recursive: true, force: true });
     }

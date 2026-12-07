@@ -1,4 +1,5 @@
 import { STORAGE_MIGRATION_COMMAND } from "@zcode/shared/sqlite-migrations";
+import type { STORAGE_MAINTENANCE_COMMAND as MaintenanceCommandName } from "@zcode/adapters/storage";
 import { interceptTuiStderr, isTuiInvocation } from "./tui-stderr.js";
 import { interceptKnownRuntimeWarnings } from "./runtime-warnings.js";
 import { installStderrConsoleBoundary } from "./protocol-console.js";
@@ -12,20 +13,27 @@ import { installProtocolStderrBoundary } from "./protocol-stderr.js";
 import { createProtocolProcessLifecycle } from "./protocol-lifecycle.js";
 import { isProtocolServerInvocation } from "./arguments.js";
 
+// 名称的唯一定义在 adapters 契约；这里只做类型级引用，入口不为一次比较加载整个存储模块。
+const STORAGE_MAINTENANCE_COMMAND =
+  "storage-maintenance" satisfies typeof MaintenanceCommandName;
+
 void main();
 
 async function main(): Promise<void> {
   const argv = process.argv.slice(2);
+  // 一次性存储命令（迁移、保留期清理/压缩）：stdout 是 NDJSON 报告，不准备 Provider/SEA 工具。
+  const storageOnly =
+    argv[0] === STORAGE_MIGRATION_COMMAND || argv[0] === STORAGE_MAINTENANCE_COMMAND;
   // 存储模式也可运行在 Host Worker 中，不能修改整个 Host 的进程名称。
-  if (argv[0] !== STORAGE_MIGRATION_COMMAND && !argv.includes("--prepare-storage")) setCliProcessTitle();
+  if (!storageOnly && !argv.includes("--prepare-storage")) setCliProcessTitle();
   // 真实 zcode CLI 进程里仍可能有少量路径直接读取 process.env。
   // 入口先清洗用户 shell 注入的 NODE_ENV、代理和证书变量；网络变量只封存给后续 Bash/tool 子进程恢复。
   applyCliRuntimeEnvSanitization(process.env);
-  const isProtocol = argv[0] === STORAGE_MIGRATION_COMMAND || isProtocolServerInvocation(argv);
+  const isProtocol = storageOnly || isProtocolServerInvocation(argv);
   const isTui = isTuiInvocation(argv);
   if (isProtocol) installProtocolStderrBoundary(process.stderr);
   const lifecycle =
-    isProtocol && argv[0] !== STORAGE_MIGRATION_COMMAND && !argv.includes("--prepare-storage")
+    isProtocol && !storageOnly && !argv.includes("--prepare-storage")
       ? createProtocolProcessLifecycle()
       : undefined;
   // app-server/agent-server 的 stdout 是严格的 ZCode Protocol 帧通道，三方 SDK 的
@@ -49,7 +57,7 @@ async function main(): Promise<void> {
     : undefined;
 
   try {
-    if (argv[0] !== STORAGE_MIGRATION_COMMAND && !argv.includes("--prepare-storage"))
+    if (!storageOnly && !argv.includes("--prepare-storage"))
       Object.assign(process.env, await ensureSeaRuntimeTools());
     lifecycle?.signal.throwIfAborted();
     const context = {
@@ -64,7 +72,7 @@ async function main(): Promise<void> {
       process.exitCode = await runPluginHostCommand(context, argv.slice(1));
       return;
     }
-    if (argv[0] !== STORAGE_MIGRATION_COMMAND && !argv.includes("--prepare-storage")) {
+    if (!storageOnly && !argv.includes("--prepare-storage")) {
       const { prepareCliProviderRuntimeEnv } = await import("./provider-runtime-env.js");
       Object.assign(
         process.env,

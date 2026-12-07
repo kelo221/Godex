@@ -338,6 +338,7 @@ impl AppState {
                                 self.probe_model_catalog(ws_key);
                                 self.sync_system_prompt(ws_key);
                                 self.sync_secrets(ws_key);
+                                self.flush_pending_forget(ws_key, cx);
                                 // Cold-open: the user already picked a session
                                 // while this agent was starting.
                                 let desired = self

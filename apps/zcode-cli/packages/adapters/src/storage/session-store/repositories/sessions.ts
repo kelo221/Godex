@@ -18,7 +18,17 @@ import {
 } from "@zcode/contracts";
 import { decodeSessionRow } from "../codecs.js";
 import { encodeJson } from "../json.js";
-import type { SessionRow } from "../rows.js";
+import { isPresenceLive, presenceHeartbeatColumn, type SessionRow } from "../rows.js";
+
+/** 凭据里的保留附件列表；null（尚未扫描）或损坏时为空。 */
+function retainedList(raw: string): string[] {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === "string") : [];
+  } catch {
+    return [];
+  }
+}
 
 export function createSession(db: DatabaseSync, input: CreateSessionInput): SessionInfo {
   const now = Date.now();
@@ -145,7 +155,7 @@ export function softDeleteSession(
  * fork 的 parent_id 也指向源会话，但它是用户可见的独立任务（可能已归入别的项目），
  * 删除源会话时绝不能连带删除；interactive / workflow_parent 同理不展开。
  */
-const OWNED_CHILD_TASK_TYPES: readonly SessionTaskType[] = [
+export const OWNED_CHILD_TASK_TYPES: readonly SessionTaskType[] = [
   "selection_side_chat",
   "workflow_child",
   "subagent_child",
@@ -236,19 +246,78 @@ export function purgeSessions(db: DatabaseSync, sessionIDs: readonly SessionId[]
   db.exec("pragma foreign_keys = on");
   db.exec("begin immediate");
   try {
-    for (const chunk of chunked(ids)) {
-      const marks = chunk.map(() => "?").join(",");
-      db.prepare(`delete from input_history where session_id in (${marks})`).run(...chunk);
-      db.prepare(`delete from dwf_run where parent_session_id in (${marks})`).run(...chunk);
-      db.prepare(`delete from workflow_run where parent_session_id in (${marks})`).run(...chunk);
-      db.prepare(`delete from session where id in (${marks})`).run(...chunk);
-    }
+    deleteSessionRows(db, ids);
     db.exec("commit");
   } catch (error) {
     db.exec("rollback");
     throw error;
   }
 }
+
+/**
+ * 删除给定会话的全部行（不展开后代、不开事务）。彻底删除与保留期清理共用同一删行规则：
+ * input_history、dwf_run、workflow_run 没有级联外键，显式删除；其余经 session 外键级联。
+ * session_runtime_presence 也没有外键：被删会话的驻留行一并删除，否则崩溃进程留下的行在 pid
+ * 被复用后会一直挡住压缩（审查三 P1-2）。调用方负责事务与 `pragma foreign_keys = on`。
+ */
+export function deleteSessionRows(db: DatabaseSync, ids: readonly string[]): void {
+  for (const chunk of chunked(ids)) {
+    const marks = chunk.map(() => "?").join(",");
+    db.prepare(`delete from input_history where session_id in (${marks})`).run(...chunk);
+    db.prepare(`delete from session_runtime_presence where session_id in (${marks})`).run(...chunk);
+    db.prepare(`delete from dwf_run where parent_session_id in (${marks})`).run(...chunk);
+    db.prepare(`delete from workflow_run where parent_session_id in (${marks})`).run(...chunk);
+    db.prepare(`delete from session where id in (${marks})`).run(...chunk);
+  }
+}
+
+/**
+ * 可能保存 `zcode-artifact://<会话>/<附件>` 的全部位置（别名 t 为源表，s 为引用方会话）。
+ * 永久删除预览与保留期清理共用：引用可能藏在旧分支、输入队列、工具结果或工作流元数据，
+ * 工作流 journal 里的产物不一定进入消息 part，必须沿 run 的会话归属检查。
+ */
+export const ARTIFACT_REFERENCE_SOURCES: ReadonlyArray<{
+  /** 用于按 rowid 分段扫描的源表。 */
+  table: string;
+  /** `from` 子句（含到引用方会话 s 的 join）。 */
+  from: string;
+  /** 正文表达式。 */
+  body: string;
+}> = (() => {
+  const sources: Array<{ table: string; from: string; body: string }> = (
+    [
+      ["part", "session_id", "data"],
+      ["message", "session_id", "data"],
+      ["session_input", "session_id", "payload"],
+      ["session_entry", "session_id", "data"],
+      ["session", "id", "revert"],
+      ["input_history", "session_id", "attachments"],
+    ] as const
+  ).map(([table, id, data]) => ({
+    table,
+    from: `${table} t join session s on s.id=t.${id}`,
+    body: `t.${data}`,
+  }));
+  for (const [table, owner, columns] of [
+    ["dwf_run", null, ["args_json", "result_json", "failure_json"]],
+    ["workflow_run", null, ["args_json", "stats_json", "failure_json"]],
+    ["dwf_node", "dwf_run", ["input_json", "result_json", "error_json"]],
+    ["dwf_event", "dwf_run", ["payload_json"]],
+    ["dwf_actor", "dwf_run", ["persona_json"]],
+    ["workflow_activity", "workflow_run", ["prompt", "opts_json", "result_json", "error_json"]],
+    ["workflow_event", "workflow_run", ["payload_json"]],
+  ] as const) {
+    sources.push({
+      table,
+      from: `${table} t ${owner ? `join ${owner} r on r.id=t.run_id` : ""} join session s on s.id=${owner ? "r" : "t"}.parent_session_id`,
+      body: columns.map((column) => `coalesce(t.${column},'')`).join(" || ' ' || "),
+    });
+  }
+  return sources;
+})();
+
+/** `zcode-artifact://<会话>/<附件>`；两段都经 URI 编码。 */
+export const ARTIFACT_REFERENCE_URI = /zcode-artifact:\/\/([^/"\\\s]+)\/([^"\\\s/?#]+)/g;
 
 export function getSession(db: DatabaseSync, sessionID: SessionId): SessionInfo | null {
   const row = db.prepare("select * from session where id = ?").get(sessionID) as
@@ -471,33 +540,10 @@ export function inspectSessionDeletion(
     }
   const references = new Map<string, SessionDeletionReference>();
   // 引用可能藏在旧分支、输入队列、工具结果或工作流元数据，不能只按 fork 谱系查。
-  const sources = [
-    ["part", "session_id", "data"],
-    ["message", "session_id", "data"],
-    ["session_input", "session_id", "payload"],
-    ["session_entry", "session_id", "data"],
-    ["session", "id", "revert"],
-    ["input_history", "session_id", "attachments"],
-  ] as const;
-  const queries = sources.map(
-    ([table, id, data]) =>
-      `select t.${id} as session_id,t.${data} as body,s.title from ${table} t join session s on s.id=t.${id} where s.time_deleted is null and instr(t.${data}, 'zcode-artifact://')>0`,
+  const queries = ARTIFACT_REFERENCE_SOURCES.map(
+    ({ from, body }) =>
+      `select s.id as session_id,${body} as body,s.title from ${from} where s.time_deleted is null and instr(${body},'zcode-artifact://')>0`,
   );
-  // 工作流 journal 里的产物不一定进入消息 part，必须沿 run 的会话归属检查。
-  for (const [table, owner, columns] of [
-    ["dwf_run", null, ["args_json", "result_json", "failure_json"]],
-    ["workflow_run", null, ["args_json", "stats_json", "failure_json"]],
-    ["dwf_node", "dwf_run", ["input_json", "result_json", "error_json"]],
-    ["dwf_event", "dwf_run", ["payload_json"]],
-    ["dwf_actor", "dwf_run", ["persona_json"]],
-    ["workflow_activity", "workflow_run", ["prompt", "opts_json", "result_json", "error_json"]],
-    ["workflow_event", "workflow_run", ["payload_json"]],
-  ] as const) {
-    const body = columns.map((column) => `coalesce(t.${column},'')`).join(" || ' ' || ");
-    queries.push(
-      `select s.id as session_id,${body} as body,s.title from ${table} t ${owner ? `join ${owner} r on r.id=t.run_id` : ""} join session s on s.id=${owner ? "r" : "t"}.parent_session_id where s.time_deleted is null and instr(${body},'zcode-artifact://')>0`,
-    );
-  }
   for (const query of queries) {
     const rows = db.prepare(query).iterate() as Iterable<{
       session_id: SessionId;
@@ -520,28 +566,32 @@ export function inspectSessionDeletion(
   }
   if (receipt.length)
     for (const row of receipt)
-      for (const artifactId of JSON.parse(row.retained_artifacts) as string[]) {
+      // 保留期清理准入后、引用扫描前的凭据是 null（规格 §2.5），不能按数组遍历。
+      for (const artifactId of retainedList(row.retained_artifacts)) {
         const key = `${row.session_id}/${artifactId}`;
         if (!references.has(key))
           references.set(key, { sessionId: row.session_id, artifactId, referrers: [] });
       }
   let foreignRuntime = false;
   const localRuntimeIds: SessionId[] = [];
+  const presenceNow = Date.now();
   for (const row of db
-    .prepare("select session_id,owner_id,process_id from session_runtime_presence")
-    .all() as Array<{ session_id: string; owner_id: string; process_id: number }>) {
+    .prepare(
+      `select session_id,owner_id,process_id,${presenceHeartbeatColumn(db) ? "heartbeat_at" : "null as heartbeat_at"} from session_runtime_presence`,
+    )
+    .all() as Array<{
+    session_id: string;
+    owner_id: string;
+    process_id: number;
+    heartbeat_at: number | null;
+  }>) {
     if (!inside.has(row.session_id)) continue;
     if (row.owner_id === ownerId) {
       localRuntimeIds.push(row.session_id as SessionId);
       continue;
     }
-    let alive = true;
-    try {
-      process.kill(row.process_id, 0);
-    } catch (error) {
-      alive = (error as NodeJS.ErrnoException).code !== "ESRCH";
-    }
-    if (alive) foreignRuntime = true;
+    // 与保留期清理同一判定：只有 pid 非法或进程不在才算已死并删行；心跳旧不算（规格 §2.4，审查二 P1-3）。
+    if (isPresenceLive(row, presenceNow)) foreignRuntime = true;
     else
       db.prepare("delete from session_runtime_presence where session_id=? and owner_id=?").run(
         row.session_id,

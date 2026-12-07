@@ -40,6 +40,7 @@ pub(crate) enum SettingsSection {
     CodeSearch,
     Diagnostics,
     Usage,
+    Storage,
     Phone,
 }
 
@@ -61,6 +62,7 @@ impl SettingsSection {
             "code-search" => Self::CodeSearch,
             "diagnostics" => Self::Diagnostics,
             "usage" => Self::Usage,
+            "storage" => Self::Storage,
             "phone" => Self::Phone,
             _ => return None,
         })
@@ -271,6 +273,7 @@ impl RootView {
             SettingsSection::CodeSearch => code_search_pane(&settings, blocked),
             SettingsSection::Diagnostics => lsp_diagnostics_pane(&settings, blocked),
             SettingsSection::Usage => self.usage_pane(cx),
+            SettingsSection::Storage => self.storage_pane(&settings, blocked, cx),
             SettingsSection::Phone => self.phone_pane(cx),
         };
         div()

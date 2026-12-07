@@ -89,6 +89,8 @@ pub struct ConversationState {
     pub(crate) auto_compact_outcome: Option<String>,
     /// Last row id when the last auto-compaction ended; the next one waits for newer rows.
     pub(crate) compacted_through: Option<u64>,
+    /// Subagent transcript removed by storage cleanup (`backend/missing_transcript.rs`).
+    pub(crate) transcript_missing: bool,
 }
 
 /// V4 `sessionPhaseSchema` phases during which a turn is live.

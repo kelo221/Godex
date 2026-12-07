@@ -108,6 +108,16 @@ impl SidebarCache {
         }
     }
 
+    /// Drop rows of tasks purged by storage cleanup: a workspace whose agent has not sent
+    /// its list yet would otherwise show them again from this cache.
+    pub(crate) fn forget_sessions(&mut self, ids: &HashSet<&str>) {
+        for rows in self.data.rows.values_mut() {
+            let before = rows.len();
+            rows.retain(|row| !ids.contains(row.session_id.as_str()));
+            self.dirty |= rows.len() != before;
+        }
+    }
+
     pub(crate) fn open_folders(&self) -> HashSet<String> {
         self.data.open_folders.iter().cloned().collect()
     }

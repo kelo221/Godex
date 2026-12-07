@@ -340,6 +340,11 @@ impl RootView {
 
     /// Read-only placeholder card shown in place of the composer when in subagent view.
     pub(crate) fn subagent_read_only_banner(&self, cx: &mut Context<Self>) -> AnyElement {
+        let notice = if self.state.read(cx).viewing_child_transcript_missing() {
+            crate::backend::missing_transcript::missing_transcript_notice()
+        } else {
+            "Subagent session is read-only. Responses and commands are disabled."
+        };
         div()
             .id("subagent-read-only-banner")
             .w_full()
@@ -358,9 +363,13 @@ impl RootView {
                     .items_center()
                     .gap_2()
                     .child(div().w(px(6.5)).h(px(6.5)).rounded_full().bg(rgb(MUTED)))
-                    .child(div().text_size(px(ui_size(12.))).text_color(rgb(MUTED)).child(
-                        "Subagent session is read-only. Responses and commands are disabled.",
-                    )),
+                    .child(
+                        div()
+                            .id("subagent-read-only-notice")
+                            .text_size(px(ui_size(12.)))
+                            .text_color(rgb(MUTED))
+                            .child(notice),
+                    ),
             )
             .child(
                 div()

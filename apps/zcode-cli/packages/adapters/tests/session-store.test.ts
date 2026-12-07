@@ -316,13 +316,33 @@ describe("virtual project CLI session facts", () => {
     const fork = createSessionId("purge-fork");
     const unrelated = createSessionId("purge-unrelated");
     const base = { ...parent.session, title: "x", time: { created: 1, updated: 1 } };
-    await store.createSession({ ...base, id: child, slug: "c", parentID: parent.session.id, taskType: "subagent_child" });
-    await store.createSession({ ...base, id: grandchild, slug: "g", parentID: child, taskType: "workflow_child" });
-    await store.createSession({ ...base, id: fork, slug: "f", parentID: parent.session.id, taskType: "fork" });
+    await store.createSession({
+      ...base,
+      id: child,
+      slug: "c",
+      parentID: parent.session.id,
+      taskType: "subagent_child",
+    });
+    await store.createSession({
+      ...base,
+      id: grandchild,
+      slug: "g",
+      parentID: child,
+      taskType: "workflow_child",
+    });
+    await store.createSession({
+      ...base,
+      id: fork,
+      slug: "f",
+      parentID: parent.session.id,
+      taskType: "fork",
+    });
     await store.createSession({ ...base, id: unrelated, slug: "u" });
 
     const trees = await store.listOwnedSessionTrees?.([parent.session.id, unrelated]);
-    expect(trees?.get(parent.session.id)?.sort()).toEqual([child, parent.session.id, grandchild].sort());
+    expect(trees?.get(parent.session.id)?.sort()).toEqual(
+      [child, parent.session.id, grandchild].sort(),
+    );
     expect(trees?.get(unrelated)).toEqual([unrelated]);
 
     await store.purgeSessions?.([parent.session.id]);
@@ -336,13 +356,18 @@ describe("virtual project CLI session facts", () => {
     expect(await store.getSession(unrelated)).not.toBeNull();
     // 已不存在的会话再次删除是空操作。
     await store.purgeSessions?.([parent.session.id]);
-    expect((await store.listOwnedSessionTrees?.([parent.session.id]))?.get(parent.session.id)).toEqual([]);
+    expect(
+      (await store.listOwnedSessionTrees?.([parent.session.id]))?.get(parent.session.id),
+    ).toEqual([]);
     store.close();
   });
 
   it("lists the live sessions whose parts still point at another session's artifacts", async () => {
     const store = await createSqliteSessionStore({ dbPath: ":memory:" });
-    const source = createSharedContextImportBundle({ sessionSlug: "artifact-source", shareId: "s2" });
+    const source = createSharedContextImportBundle({
+      sessionSlug: "artifact-source",
+      shareId: "s2",
+    });
     await store.commitSharedContextImportBundle?.(source);
     const base = { ...source.session, title: "x", time: { created: 1, updated: 1 } };
     const fork = createSessionId("artifact-fork");
@@ -358,10 +383,23 @@ describe("virtual project CLI session facts", () => {
         agent: "zcode-agent",
         model: { providerID: "p" as ModelProviderId, modelID: "m" as ModelId },
       });
-      await store.savePart({ id: createPartId(`${sessionID}-p`), sessionID, messageID, type: "text", text, time: { start: 1, end: 1 } });
+      await store.savePart({
+        id: createPartId(`${sessionID}-p`),
+        sessionID,
+        messageID,
+        type: "text",
+        text,
+        time: { start: 1, end: 1 },
+      });
     };
     for (const id of [fork, deletedFork, other])
-      await store.createSession({ ...base, id, slug: id, parentID: source.session.id, taskType: "fork" });
+      await store.createSession({
+        ...base,
+        id,
+        slug: id,
+        parentID: source.session.id,
+        taskType: "fork",
+      });
     const uri = `zcode-artifact://${source.session.id}/art_1`;
     await refer(fork, `image ${uri} and again ${uri}`);
     await refer(deletedFork, uri);
@@ -821,6 +859,9 @@ describe("SQLite session store", () => {
       "0023_session_soft_delete_outcome",
       "0024_session_database_identity",
       "0025_session_permanent_deletion",
+      "0026_session_runtime_presence_heartbeat",
+      "0027_session_purge_bounded_guards",
+      "0028_session_purge_upsert_guards",
     ];
 
     try {
@@ -860,6 +901,9 @@ describe("SQLite session store", () => {
         "0.16.9",
         "0.16.9",
         "0.17.1",
+        "0.17.1",
+        "0.17.1",
+        "0.17.1",
       ]);
 
       db.close();
@@ -897,7 +941,7 @@ describe("SQLite session store", () => {
         ]),
       );
       expect(attempts.flat().filter((result) => !result.ok)).toEqual([]);
-      expect(attempts.flat().every((result) => result.migrationIds?.length === 25)).toBe(true);
+      expect(attempts.flat().every((result) => result.migrationIds?.length === 28)).toBe(true);
     },
     CONCURRENT_STARTUP_TEST_TIMEOUT_MS,
   );
@@ -1125,6 +1169,9 @@ describe("SQLite session store", () => {
         "0023_session_soft_delete_outcome",
         "0024_session_database_identity",
         "0025_session_permanent_deletion",
+        "0026_session_runtime_presence_heartbeat",
+        "0027_session_purge_bounded_guards",
+        "0028_session_purge_upsert_guards",
       ]);
       store.close();
     } finally {

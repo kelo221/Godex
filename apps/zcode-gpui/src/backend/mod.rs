@@ -22,12 +22,14 @@ pub(crate) mod events;
 mod exit_notice;
 pub(crate) mod flow_cmds;
 mod goal_submission;
+pub(crate) mod graceful_stop;
 pub(crate) mod inspection;
 pub(crate) mod launcher;
 mod lifecycle_log;
 pub(crate) mod mcp_authorization;
 #[cfg(test)]
 mod mcp_authorization_tests;
+pub(crate) mod missing_transcript;
 mod pending;
 pub(crate) mod plugin_cmds;
 pub(crate) mod plugin_config;

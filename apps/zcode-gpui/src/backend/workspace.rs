@@ -241,15 +241,21 @@ impl WorkspaceHandle {
         conn.events
     }
 
-    /// Cleanly terminate the backend process / job object.
+    /// Cleanly terminate the backend: stdin EOF first, kill after a grace (`graceful_stop.rs`).
     pub fn shutdown(&mut self) {
-        self.invalidate_connection();
-        if let Some(kill) = self.kill.take() {
-            kill();
+        if let Some(stop) = self.stop_for_quit() {
+            stop.finish_in_background();
         }
-        self.started = false;
+    }
+
+    /// Closes stdin (drops the only sender) and hands back the kill that is still due.
+    pub(crate) fn stop_for_quit(&mut self) -> Option<crate::backend::graceful_stop::PendingStop> {
+        self.invalidate_connection();
         self.inbound = None;
-        self.process_id = None;
+        self.started = false;
+        let pid = self.process_id.take().filter(|_| self.remote.is_none());
+        let kill = self.kill.take()?;
+        Some(crate::backend::graceful_stop::PendingStop::new(pid, kill))
     }
 
     /// Spawn (or fall back to) the next backend candidate. Returns the event
@@ -312,13 +318,7 @@ impl WorkspaceHandle {
     }
 
     pub fn unload(&mut self) {
-        self.invalidate_connection();
-        if let Some(kill) = self.kill.take() {
-            kill();
-        }
-        self.inbound = None;
-        self.process_id = None;
-        self.started = false;
+        self.shutdown();
         self.pumping = false;
         self.pending.clear();
         self.candidate_idx = self.working_candidate;

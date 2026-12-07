@@ -160,6 +160,7 @@ import {
   shutdownSessionRuntime,
 } from "./session-residency.js";
 import {
+  forgetSessionData,
   measureSessionData,
   purgeSessionData,
   previewSessionDeletion,
@@ -327,6 +328,11 @@ export class ZCodeProtocolAgentServer {
 
   get officialMcpAuthRequestContext(): Pick<ZCodeProtocolAgentServerContext, "requestClient"> {
     return this.context;
+  }
+
+  /** Host 当前设置的 model-io 全量保留开关（启动裁剪在执行时读取，规格 2026-12-07 storage §6）。 */
+  get modelIoFullRetentionEnabled(): boolean {
+    return this.context.appRuntimePreferences.modelIoFullRetentionEnabled;
   }
 
   private messageSink?: (message: ZCodeProtocolOutboundMessage) => void;
@@ -801,6 +807,8 @@ export class ZCodeProtocolAgentServer {
         return await measureSessionData(this.context, request.params);
       case V4_METHODS.sessionDataPurge:
         return await purgeSessionData(this.context, request.params);
+      case V4_METHODS.sessionDataForget:
+        return forgetSessionData(this.context, request.params);
       case V4_METHODS.command:
         return this.requireV4Gateway().handleCommand(request.params);
       case V4_METHODS.commandsQuery:

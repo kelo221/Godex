@@ -1471,6 +1471,21 @@ modules:
       - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/session-data/contract.ts
     layers:
       app: .
+  # cli-storage-maintenance：保留期清理、数据库压缩与 model-io 裁剪（一次性 storage-maintenance 进程）。
+  # 规格：docs/superpowers/specs/2026-12-07-storage-retention-and-compaction.md
+  - id: cli-storage-maintenance
+    roots:
+      - apps/zcode-cli/packages/adapters/src/storage/maintenance
+    managed: true
+    requires:
+      - cli-session-data-files
+      - zcode-cli
+    publicEntrypoints:
+      - apps/zcode-cli/packages/adapters/src/storage/maintenance/index.ts
+      - apps/zcode-cli/packages/adapters/src/storage/maintenance/contract.ts
+      - apps/zcode-cli/packages/adapters/src/storage/maintenance/model-io-retention.ts
+    layers:
+      adapters: .
 
   - id: cli-plugin-startup-budget
     roots:

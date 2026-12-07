@@ -5,6 +5,7 @@ import {
 } from "@zcode/shared/sqlite-migrations";
 import { extractDisallowedToolsArgs, parseGlobalArgs } from "./arguments.js";
 import { createNodeLoggerFactory } from "@zcode/adapters";
+import { STORAGE_MAINTENANCE_COMMAND } from "@zcode/adapters/storage";
 import { getRuntimeInfo, type PresentationSurface } from "@zcode/core";
 import { color, formatJson, supportsColor } from "@zcode/core";
 import { getZCodeCopy, isUiLocale, type UiLocale } from "@zcode/i18n";
@@ -329,6 +330,30 @@ export const run = async (ctx: RunContext, deps: RunDependencies = {}): Promise<
       });
       ctx.stdout.write(`${JSON.stringify(report)}\n`);
       return 0;
+    } catch (error) {
+      ctx.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
+      return 1;
+    }
+  }
+  if (ctx.argv[0] === STORAGE_MAINTENANCE_COMMAND) {
+    // 保留期清理 / 压缩 / 统计的一次性进程（由 GPUI 拉起）：与 storage-migrate 一样只解析配置与存储，
+    // 不初始化 Provider/MCP/Agent。规格：docs/superpowers/specs/2026-12-07-storage-retention-and-compaction.md。
+    try {
+      const { createConfig, resolvePath } = await import("@zcode/adapters/config");
+      const { getCliStorageRoot, runStorageMaintenanceCommand } =
+        await import("@zcode/adapters/storage");
+      const env = deps.env ?? process.env;
+      const config = createConfig({ env });
+      return await runStorageMaintenanceCommand({
+        argv: ctx.argv.slice(1),
+        stdout: ctx.stdout,
+        stderr: ctx.stderr,
+        dbPath: resolvePath(config.config.storage.sessionDbPath),
+        cliStorageRoot: getCliStorageRoot(resolvePath(config.config.storage.dir)),
+        logger: createNodeLoggerFactory({ env })
+          .createLogger("zcode")
+          .child({ module: "storage-maintenance" }),
+      });
     } catch (error) {
       ctx.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
       return 1;

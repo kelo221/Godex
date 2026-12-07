@@ -392,6 +392,8 @@ export const V4_METHODS = {
   // 新方法偏斜安全：旧 CLI 返回 method-not-found，Host 据此不显示「删除数据」选项。
   sessionDataMeasure: "v4/storage/sessionData/measure",
   sessionDataPurge: "v4/storage/sessionData/purge",
+  // 别的进程（保留期清理）已删掉的会话：只从本进程 sessions-index 投影移除，不碰库和文件。
+  sessionDataForget: "v4/storage/sessionData/forget",
   sessionDeletionPreview: "v4/storage/sessionData/deletionPreview",
   sessionDeletionExecute: "v4/storage/sessionData/deletionExecute",
   // 附件事务：禁止 full-data RPC。每个 chunk 的 decoded bytes <=512KiB，

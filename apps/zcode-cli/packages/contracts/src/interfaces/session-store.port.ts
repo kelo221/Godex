@@ -1223,6 +1223,8 @@ export interface SessionStorePort {
   completeSessionDeletion?(sessionID: SessionId): Promise<void>;
   registerSessionRuntime?(sessionID: SessionId): Promise<void>;
   unregisterSessionRuntime?(sessionID: SessionId): Promise<void>;
+  /** 任一进程存活驻留的会话（pid 合法且进程在运行，心跳只作诊断）；model-io 启动裁剪据此不删正在写的文件。 */
+  listLiveRuntimeSessionIds?(): Promise<SessionId[]>;
   assertSessionNotDeleting?(sessionID: SessionId): Promise<void>;
   createSession(input: CreateSessionInput): Promise<SessionInfo>;
   /** legacy 兼容原语；V4 stable/compact-edit fork 禁止调用，统一走 commitForkBundle。 */

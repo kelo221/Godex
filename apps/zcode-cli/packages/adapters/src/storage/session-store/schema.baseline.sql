@@ -217,12 +217,23 @@ CREATE TABLE session_purge (
         state text not null check(state in ('deleting', 'deleted'))
       );
 
+CREATE TABLE session_purge_reference_log (
+        table_name text not null,
+        row_id integer not null,
+        primary key(table_name, row_id)
+      ) without rowid;
+
+CREATE TABLE session_purge_scan (
+        run_id text primary key,
+        started_at integer not null
+      );
+
 CREATE TABLE session_runtime_presence (
         session_id text not null,
         owner_id text not null,
         process_id integer not null,
         primary key(session_id, owner_id)
-      );
+      , heartbeat_at integer);
 
 CREATE TABLE "session_target" (
         session_id text primary key references session(id) on delete cascade,
@@ -488,6 +499,9 @@ CREATE INDEX session_parent_idx on session(parent_id);
 
 CREATE INDEX session_project_idx on session(project_id);
 
+CREATE INDEX session_purge_deleting_idx on session_purge(session_id)
+        where state='deleting';
+
 CREATE INDEX session_purge_root_idx on session_purge(root_id);
 
 CREATE INDEX session_task_link_activity_idx
@@ -590,6 +604,110 @@ CREATE TRIGGER session_purge_link_update before update on session_task_link
         when (new.parent_session_id is not old.parent_session_id or new.child_session_id is not old.child_session_id) and new.parent_session_id is not null and exists(select 1 from session_purge where session_id=new.parent_session_id or session_id=new.child_session_id)
         begin select raise(abort, 'session-data.deleting'); end;
 
+CREATE TRIGGER session_purge_log_dwf_actor_insert after insert on dwf_actor
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.persona_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('dwf_actor', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_dwf_actor_update after update of persona_json on dwf_actor
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.persona_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('dwf_actor', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_dwf_event_insert after insert on dwf_event
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.payload_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('dwf_event', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_dwf_event_update after update of payload_json on dwf_event
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.payload_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('dwf_event', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_dwf_node_insert after insert on dwf_node
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.input_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.result_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.error_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('dwf_node', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_dwf_node_update after update of input_json, result_json, error_json on dwf_node
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.input_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.result_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.error_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('dwf_node', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_dwf_run_insert after insert on dwf_run
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.args_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.result_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.failure_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('dwf_run', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_dwf_run_update after update of args_json, result_json, failure_json on dwf_run
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.args_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.result_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.failure_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('dwf_run', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_input_history_insert after insert on input_history
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.attachments, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('input_history', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_input_history_update after update of attachments on input_history
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.attachments, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('input_history', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_message_insert after insert on message
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.data, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('message', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_message_update after update of data on message
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.data, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('message', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_part_insert after insert on part
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.data, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('part', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_part_update after update of data on part
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.data, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('part', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_session_entry_insert after insert on session_entry
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.data, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('session_entry', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_session_entry_update after update of data on session_entry
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.data, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('session_entry', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_session_input_insert after insert on session_input
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.payload, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('session_input', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_session_input_update after update of payload on session_input
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.payload, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('session_input', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_session_insert after insert on session
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.revert, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('session', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_session_update after update of revert on session
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.revert, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('session', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_workflow_activity_insert after insert on workflow_activity
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.prompt, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.opts_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.result_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.error_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('workflow_activity', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_workflow_activity_update after update of prompt, opts_json, result_json, error_json on workflow_activity
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.prompt, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.opts_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.result_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.error_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('workflow_activity', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_workflow_event_insert after insert on workflow_event
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.payload_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('workflow_event', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_workflow_event_update after update of payload_json on workflow_event
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.payload_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('workflow_event', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_workflow_run_insert after insert on workflow_run
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.args_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.stats_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.failure_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('workflow_run', new.rowid); end;
+
+CREATE TRIGGER session_purge_log_workflow_run_update after update of args_json, stats_json, failure_json on workflow_run
+        when exists(select 1 from session_purge_scan) and (instr(coalesce(new.args_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.stats_json, ''), 'zcode-artifact://') > 0 or instr(coalesce(new.failure_json, ''), 'zcode-artifact://') > 0)
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('workflow_run', new.rowid); end;
+
 CREATE TRIGGER session_purge_message_insert before insert on message
         when exists(select 1 from session_purge where session_id=new.session_id)
         begin select raise(abort, 'session-data.deleting'); end;
@@ -631,223 +749,311 @@ CREATE TRIGGER session_purge_part_update before update on part
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_actor_persona_json_insert before insert on dwf_actor
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.persona_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.persona_json is not null and instr(new.persona_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.persona_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.persona_json) - length(replace(new.persona_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.persona_json) - length(replace(o.persona_json, 'zcode-artifact://' || p.session_id || '/', '')))) from dwf_actor o where (o.id = new.id) or (o.run_id = new.run_id and o.site_id = new.site_id and o.ordinal = new.ordinal)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_actor_persona_json_update before update of persona_json on dwf_actor
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.persona_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.persona_json is not null and instr(new.persona_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.persona_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.persona_json) - length(replace(new.persona_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.persona_json) - length(replace(old.persona_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_event_payload_json_insert before insert on dwf_event
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.payload_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.payload_json is not null and instr(new.payload_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.payload_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.payload_json) - length(replace(new.payload_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.payload_json) - length(replace(o.payload_json, 'zcode-artifact://' || p.session_id || '/', '')))) from dwf_event o where (o.id = new.id) or (o.run_id = new.run_id and o.sequence = new.sequence)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_event_payload_json_update before update of payload_json on dwf_event
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.payload_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.payload_json is not null and instr(new.payload_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.payload_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.payload_json) - length(replace(new.payload_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.payload_json) - length(replace(old.payload_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_node_error_json_insert before insert on dwf_node
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.error_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.error_json is not null and instr(new.error_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.error_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.error_json) - length(replace(new.error_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.error_json) - length(replace(o.error_json, 'zcode-artifact://' || p.session_id || '/', '')))) from dwf_node o where (o.id = new.id) or (o.run_id = new.run_id and o.site_id = new.site_id and o.ordinal = new.ordinal)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_node_error_json_update before update of error_json on dwf_node
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.error_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.error_json is not null and instr(new.error_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.error_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.error_json) - length(replace(new.error_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.error_json) - length(replace(old.error_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_node_input_json_insert before insert on dwf_node
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.input_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.input_json is not null and instr(new.input_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.input_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.input_json) - length(replace(new.input_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.input_json) - length(replace(o.input_json, 'zcode-artifact://' || p.session_id || '/', '')))) from dwf_node o where (o.id = new.id) or (o.run_id = new.run_id and o.site_id = new.site_id and o.ordinal = new.ordinal)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_node_input_json_update before update of input_json on dwf_node
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.input_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.input_json is not null and instr(new.input_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.input_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.input_json) - length(replace(new.input_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.input_json) - length(replace(old.input_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_node_result_json_insert before insert on dwf_node
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.result_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.result_json is not null and instr(new.result_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.result_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.result_json) - length(replace(new.result_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.result_json) - length(replace(o.result_json, 'zcode-artifact://' || p.session_id || '/', '')))) from dwf_node o where (o.id = new.id) or (o.run_id = new.run_id and o.site_id = new.site_id and o.ordinal = new.ordinal)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_node_result_json_update before update of result_json on dwf_node
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.result_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.result_json is not null and instr(new.result_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.result_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.result_json) - length(replace(new.result_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.result_json) - length(replace(old.result_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_run_args_json_insert before insert on dwf_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.args_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.args_json is not null and instr(new.args_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.args_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.args_json) - length(replace(new.args_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.args_json) - length(replace(o.args_json, 'zcode-artifact://' || p.session_id || '/', '')))) from dwf_run o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_run_args_json_update before update of args_json on dwf_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.args_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.args_json is not null and instr(new.args_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.args_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.args_json) - length(replace(new.args_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.args_json) - length(replace(old.args_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_run_failure_json_insert before insert on dwf_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.failure_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.failure_json is not null and instr(new.failure_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.failure_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.failure_json) - length(replace(new.failure_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.failure_json) - length(replace(o.failure_json, 'zcode-artifact://' || p.session_id || '/', '')))) from dwf_run o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_run_failure_json_update before update of failure_json on dwf_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.failure_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.failure_json is not null and instr(new.failure_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.failure_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.failure_json) - length(replace(new.failure_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.failure_json) - length(replace(old.failure_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_run_result_json_insert before insert on dwf_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.result_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.result_json is not null and instr(new.result_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.result_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.result_json) - length(replace(new.result_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.result_json) - length(replace(o.result_json, 'zcode-artifact://' || p.session_id || '/', '')))) from dwf_run o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_dwf_run_result_json_update before update of result_json on dwf_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.result_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.result_json is not null and instr(new.result_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.result_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.result_json) - length(replace(new.result_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.result_json) - length(replace(old.result_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_input_history_attachments_insert before insert on input_history
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.attachments, 'zcode-artifact://' || session_id || '/')>0)
+        when new.attachments is not null and instr(new.attachments, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.attachments, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.attachments) - length(replace(new.attachments, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.attachments) - length(replace(o.attachments, 'zcode-artifact://' || p.session_id || '/', '')))) from input_history o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_input_history_attachments_update before update of attachments on input_history
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.attachments, 'zcode-artifact://' || session_id || '/')>0)
+        when new.attachments is not null and instr(new.attachments, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.attachments, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.attachments) - length(replace(new.attachments, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.attachments) - length(replace(old.attachments, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_message_data_insert before insert on message
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.data, 'zcode-artifact://' || session_id || '/')>0)
+        when new.data is not null and instr(new.data, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.data, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.data) - length(replace(new.data, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.data) - length(replace(o.data, 'zcode-artifact://' || p.session_id || '/', '')))) from message o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_message_data_update before update of data on message
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.data, 'zcode-artifact://' || session_id || '/')>0)
+        when new.data is not null and instr(new.data, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.data, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.data) - length(replace(new.data, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.data) - length(replace(old.data, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_part_data_insert before insert on part
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.data, 'zcode-artifact://' || session_id || '/')>0)
+        when new.data is not null and instr(new.data, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.data, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.data) - length(replace(new.data, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.data) - length(replace(o.data, 'zcode-artifact://' || p.session_id || '/', '')))) from part o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_part_data_update before update of data on part
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.data, 'zcode-artifact://' || session_id || '/')>0)
+        when new.data is not null and instr(new.data, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.data, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.data) - length(replace(new.data, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.data) - length(replace(old.data, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_session_entry_data_insert before insert on session_entry
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.data, 'zcode-artifact://' || session_id || '/')>0)
+        when new.data is not null and instr(new.data, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.data, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.data) - length(replace(new.data, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.data) - length(replace(o.data, 'zcode-artifact://' || p.session_id || '/', '')))) from session_entry o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_session_entry_data_update before update of data on session_entry
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.data, 'zcode-artifact://' || session_id || '/')>0)
+        when new.data is not null and instr(new.data, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.data, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.data) - length(replace(new.data, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.data) - length(replace(old.data, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_session_input_payload_insert before insert on session_input
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.payload, 'zcode-artifact://' || session_id || '/')>0)
+        when new.payload is not null and instr(new.payload, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.payload, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.payload) - length(replace(new.payload, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.payload) - length(replace(o.payload, 'zcode-artifact://' || p.session_id || '/', '')))) from session_input o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_session_input_payload_update before update of payload on session_input
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.payload, 'zcode-artifact://' || session_id || '/')>0)
+        when new.payload is not null and instr(new.payload, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.payload, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.payload) - length(replace(new.payload, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.payload) - length(replace(old.payload, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_session_revert_insert before insert on session
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.revert, 'zcode-artifact://' || session_id || '/')>0)
+        when new.revert is not null and instr(new.revert, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.revert, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.revert) - length(replace(new.revert, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.revert) - length(replace(o.revert, 'zcode-artifact://' || p.session_id || '/', '')))) from session o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_session_revert_update before update of revert on session
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.revert, 'zcode-artifact://' || session_id || '/')>0)
+        when new.revert is not null and instr(new.revert, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.revert, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.revert) - length(replace(new.revert, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.revert) - length(replace(old.revert, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_activity_error_json_insert before insert on workflow_activity
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.error_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.error_json is not null and instr(new.error_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.error_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.error_json) - length(replace(new.error_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.error_json) - length(replace(o.error_json, 'zcode-artifact://' || p.session_id || '/', '')))) from workflow_activity o where (o.id = new.id) or (o.run_id = new.run_id and o.call_path = new.call_path and o.attempt = new.attempt)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_activity_error_json_update before update of error_json on workflow_activity
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.error_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.error_json is not null and instr(new.error_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.error_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.error_json) - length(replace(new.error_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.error_json) - length(replace(old.error_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_activity_opts_json_insert before insert on workflow_activity
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.opts_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.opts_json is not null and instr(new.opts_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.opts_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.opts_json) - length(replace(new.opts_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.opts_json) - length(replace(o.opts_json, 'zcode-artifact://' || p.session_id || '/', '')))) from workflow_activity o where (o.id = new.id) or (o.run_id = new.run_id and o.call_path = new.call_path and o.attempt = new.attempt)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_activity_opts_json_update before update of opts_json on workflow_activity
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.opts_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.opts_json is not null and instr(new.opts_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.opts_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.opts_json) - length(replace(new.opts_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.opts_json) - length(replace(old.opts_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_activity_prompt_insert before insert on workflow_activity
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.prompt, 'zcode-artifact://' || session_id || '/')>0)
+        when new.prompt is not null and instr(new.prompt, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.prompt, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.prompt) - length(replace(new.prompt, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.prompt) - length(replace(o.prompt, 'zcode-artifact://' || p.session_id || '/', '')))) from workflow_activity o where (o.id = new.id) or (o.run_id = new.run_id and o.call_path = new.call_path and o.attempt = new.attempt)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_activity_prompt_update before update of prompt on workflow_activity
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.prompt, 'zcode-artifact://' || session_id || '/')>0)
+        when new.prompt is not null and instr(new.prompt, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.prompt, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.prompt) - length(replace(new.prompt, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.prompt) - length(replace(old.prompt, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_activity_result_json_insert before insert on workflow_activity
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.result_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.result_json is not null and instr(new.result_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.result_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.result_json) - length(replace(new.result_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.result_json) - length(replace(o.result_json, 'zcode-artifact://' || p.session_id || '/', '')))) from workflow_activity o where (o.id = new.id) or (o.run_id = new.run_id and o.call_path = new.call_path and o.attempt = new.attempt)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_activity_result_json_update before update of result_json on workflow_activity
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.result_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.result_json is not null and instr(new.result_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.result_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.result_json) - length(replace(new.result_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.result_json) - length(replace(old.result_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_event_payload_json_insert before insert on workflow_event
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.payload_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.payload_json is not null and instr(new.payload_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.payload_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.payload_json) - length(replace(new.payload_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.payload_json) - length(replace(o.payload_json, 'zcode-artifact://' || p.session_id || '/', '')))) from workflow_event o where (o.id = new.id) or (o.run_id = new.run_id and o.sequence = new.sequence)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_event_payload_json_update before update of payload_json on workflow_event
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.payload_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.payload_json is not null and instr(new.payload_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.payload_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.payload_json) - length(replace(new.payload_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.payload_json) - length(replace(old.payload_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_run_args_json_insert before insert on workflow_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.args_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.args_json is not null and instr(new.args_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.args_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.args_json) - length(replace(new.args_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.args_json) - length(replace(o.args_json, 'zcode-artifact://' || p.session_id || '/', '')))) from workflow_run o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_run_args_json_update before update of args_json on workflow_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.args_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.args_json is not null and instr(new.args_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.args_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.args_json) - length(replace(new.args_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.args_json) - length(replace(old.args_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_run_failure_json_insert before insert on workflow_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.failure_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.failure_json is not null and instr(new.failure_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.failure_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.failure_json) - length(replace(new.failure_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.failure_json) - length(replace(o.failure_json, 'zcode-artifact://' || p.session_id || '/', '')))) from workflow_run o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_run_failure_json_update before update of failure_json on workflow_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.failure_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.failure_json is not null and instr(new.failure_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.failure_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.failure_json) - length(replace(new.failure_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.failure_json) - length(replace(old.failure_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_run_stats_json_insert before insert on workflow_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.stats_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.stats_json is not null and instr(new.stats_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.stats_json, 'zcode-artifact://' || p.session_id || '/') > 0
+            and (length(new.stats_json) - length(replace(new.stats_json, 'zcode-artifact://' || p.session_id || '/', ''))) > coalesce((select max((length(o.stats_json) - length(replace(o.stats_json, 'zcode-artifact://' || p.session_id || '/', '')))) from workflow_run o where (o.id = new.id)), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_reference_workflow_run_stats_json_update before update of stats_json on workflow_run
-        when exists(select 1 from session_purge where state='deleting'
-          and instr(new.stats_json, 'zcode-artifact://' || session_id || '/')>0)
+        when new.stats_json is not null and instr(new.stats_json, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.stats_json, 'zcode-artifact://' || session_id || '/') > 0
+            and (length(new.stats_json) - length(replace(new.stats_json, 'zcode-artifact://' || session_id || '/', ''))) > coalesce((length(old.stats_json) - length(replace(old.stats_json, 'zcode-artifact://' || session_id || '/', ''))), 0))
         begin select raise(abort, 'session-data.deleting'); end;
 
 CREATE TRIGGER session_purge_runtime_guard before insert on session_runtime_presence

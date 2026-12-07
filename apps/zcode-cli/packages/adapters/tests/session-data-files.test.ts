@@ -54,6 +54,30 @@ describe("node session data files", () => {
     expect(await readdir(join(cli, "memories", "projects"))).toEqual(["other-hash"]);
   });
 
+  it("删除 subagent 记录时先写墓碑；中途崩溃留下墓碑与残留文件时重跑按墓碑补完", async () => {
+    const { cli, files, write } = await setup();
+    const agentDir = join(cli, "agents", "sess_parent", "agent_1");
+    await write(join(agentDir, "transcript.jsonl"), 10);
+    await writeFile(
+      join(agentDir, "metadata.json"),
+      JSON.stringify({ agentId: "agent_1", childSessionId: "sess_child" }),
+    );
+    // 模拟上次运行写完墓碑后崩溃：metadata.json 与 transcript 都还在。
+    await writeFile(
+      join(agentDir, "purged.json"),
+      JSON.stringify({
+        agentId: "agent_1",
+        childSessionId: "sess_child",
+        reason: "storage-cleanup",
+      }),
+    );
+    await files.removeSubagentRecord?.("sess_parent", "sess_child");
+    expect(await readdir(agentDir)).toEqual(["purged.json"]);
+    // 只剩墓碑时再跑一次：按墓碑里的 childSessionId 找到，保持幂等，不留临时文件。
+    await files.removeSubagentRecord?.("sess_parent", "sess_child");
+    expect(await readdir(agentDir)).toEqual(["purged.json"]);
+  });
+
   it("rejects session ids that would escape the storage root", async () => {
     const { files } = await setup();
     for (const id of ["../db", "a/b", "a\\b", "", "..", "."]) {

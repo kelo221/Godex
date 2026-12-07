@@ -23,8 +23,9 @@ recovered.
   - every child stderr line verbatim, also after GPUI has stopped listening to
     the connection, so dying words are kept.
   - `exited code=<n> (0x<hex>) uptime=<d> <who>` when the process is reaped,
-    where `<who>` is `killed by GPUI` if GPUI invoked the connection's kill
-    (idle unload, overflow restart, shutdown) and
+    where `<who>` is `killed by GPUI` if GPUI stopped it (idle unload, overflow
+    restart, compaction, shutdown: GPUI closes the child's stdin, then kills the
+    tree after at most 1.5 s if it has not exited) and
     `not requested by GPUI` otherwise (crash, external kill, self exit).
     On Unix a signal is shown as `signal=<n>`.
 - Lines are written unbuffered (one append per line) so they survive a GPUI

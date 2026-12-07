@@ -42,7 +42,10 @@ import { closeSessionStore, getSessionDbPath } from "./app/session-store.js";
 import { resolveMcpNodeFallbackProvider } from "./app/mcp-node-fallback.js";
 import { getCliStorageRoot, getPluginStorageRoot, getProjectMemoryRoot } from "./app/paths.js";
 import { startProcessProviderRegistryRuntime } from "./app/process-provider-registry-runtime.js";
-import { scheduleStartupLogRetentionCleanup } from "./log-retention.js";
+import {
+  scheduleStartupLogRetentionCleanup,
+  scheduleStartupModelIoRetention,
+} from "./log-retention.js";
 import { resolveProcessProviderEndpointRoutingPort } from "./provider-endpoint-routing.js";
 import { StartupTimer, startupNow } from "./startup-logging.js";
 import { installZCodeProtocolAiSdkWarningLogger } from "./zcode-protocol/ai-sdk-warning-logger.js";
@@ -495,6 +498,14 @@ export async function runZCodeProtocolAgent(
       stage: "total",
     });
     scheduleStartupLogRetentionCleanup(loggerFactory, logger);
+    const startupSessionStore = sessionStore;
+    scheduleStartupModelIoRetention({
+      cliStorageRoot: protocolCliStorageRoot,
+      env: options.env ?? process.env,
+      logger,
+      isFullRetentionEnabled: () => server.modelIoFullRetentionEnabled,
+      liveSessionIds: () => startupSessionStore?.listLiveRuntimeSessionIds(),
+    });
     await connection.waitForClose();
   } catch (error) {
     options.lifecycle?.requestShutdown(

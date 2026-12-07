@@ -138,6 +138,11 @@ export class AiSdkModelAdapter {
     this.modelIoFullRetentionEnabled = enabled;
   }
 
+  /** model-io 启动裁剪在执行时读取：全量保留开启时不删任何诊断文件（规格 2026-12-07 storage §6）。 */
+  isModelIoFullRetentionEnabled(): boolean {
+    return this.modelIoFullRetentionEnabled;
+  }
+
   setPromptCacheModes(modes: PromptCacheModes): void {
     this.promptCacheModes = { ...modes };
   }

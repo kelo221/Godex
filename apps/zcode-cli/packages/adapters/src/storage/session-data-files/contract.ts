@@ -19,6 +19,12 @@ export interface SessionDataFilesPort {
   listSessionFiles?(sessionId: string): Promise<SessionDataFile[]>;
   measureSession(sessionId: string): Promise<number>;
   removeSession(sessionId: string, retainedArtifactIds?: readonly string[]): Promise<number>;
+  /**
+   * 删除父会话下某个 subagent 的记录目录 `agents/<parentSessionId>/<agentId>/` 的内容（按 metadata
+   * 的 childSessionId 匹配），并留下 `purged.json` 墓碑，Agent 运行时据此说明「已被存储清理删除」。
+   * 返回删除的字节数；目录或匹配不存在时为 0（幂等）。规格 2026-12-07-storage-retention-and-compaction.md §2.7。
+   */
+  removeSubagentRecord?(parentSessionId: string, childSessionId: string): Promise<number>;
   measureMemory(directory: SessionDataDirectory): Promise<number>;
   removeMemory(directory: SessionDataDirectory): Promise<number>;
 }

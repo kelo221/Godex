@@ -6,6 +6,119 @@ import { SESSION_DATABASE_IDENTITY_MIGRATION } from "@zcode/shared/sqlite-migrat
 import { OFFICIAL_GLM_SELECTION_MIGRATION_SQL } from "./migrations/0021-official-glm-selection.js";
 import { BACKFILLED_SESSION_REASONING_MIGRATION_SQL } from "./migrations/0022-backfilled-session-reasoning.js";
 
+/**
+ * 可能持有 `zcode-artifact://` 引用的列（与 repositories/sessions.ts ARTIFACT_REFERENCE_SOURCES 同一组）。
+ * 0025 的触发器按同一列表内联生成；0027 用它重建守卫并加写入日志。
+ */
+export const ARTIFACT_REFERENCE_COLUMNS: ReadonlyArray<readonly [string, string]> = [
+  ["dwf_run", "args_json"],
+  ["dwf_run", "result_json"],
+  ["dwf_run", "failure_json"],
+  ["workflow_run", "args_json"],
+  ["workflow_run", "stats_json"],
+  ["workflow_run", "failure_json"],
+  ["dwf_node", "input_json"],
+  ["dwf_node", "result_json"],
+  ["dwf_node", "error_json"],
+  ["dwf_event", "payload_json"],
+  ["dwf_actor", "persona_json"],
+  ["workflow_activity", "prompt"],
+  ["workflow_activity", "opts_json"],
+  ["workflow_activity", "result_json"],
+  ["workflow_activity", "error_json"],
+  ["workflow_event", "payload_json"],
+  ["part", "data"],
+  ["message", "data"],
+  ["session_entry", "data"],
+  ["session_input", "payload"],
+  ["session", "revert"],
+  ["input_history", "attachments"],
+];
+
+const SESSION_PURGE_BOUNDED_GUARDS_ID = "0027_session_purge_bounded_guards";
+/** 0027 的 SQL（全部幂等）；0025 的补齐路径总是重放它，之后再重放 0028。 */
+const SESSION_PURGE_BOUNDED_GUARDS_SQL = `
+      create index if not exists session_purge_deleting_idx on session_purge(session_id)
+        where state='deleting';
+      create table if not exists session_purge_scan (
+        run_id text primary key,
+        started_at integer not null
+      );
+      create table if not exists session_purge_reference_log (
+        table_name text not null,
+        row_id integer not null,
+        primary key(table_name, row_id)
+      ) without rowid;
+      ${ARTIFACT_REFERENCE_COLUMNS.map(([table, column]) => {
+        const uri = `'zcode-artifact://' || session_id || '/'`;
+        const count = (side: "new" | "old") =>
+          `(length(${side}.${column}) - length(replace(${side}.${column}, ${uri}, '')))`;
+        const guard = (action: "insert" | "update") => `
+        drop trigger if exists session_purge_reference_${table}_${column}_${action};
+        create trigger session_purge_reference_${table}_${column}_${action} before ${action}${action === "update" ? ` of ${column}` : ""} on ${table}
+        when new.${column} is not null and instr(new.${column}, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge where state='deleting'
+            and instr(new.${column}, ${uri}) > 0${action === "update" ? `\n            and ${count("new")} > coalesce(${count("old")}, 0)` : ""})
+        begin select raise(abort, 'session-data.deleting'); end;`;
+        return guard("insert") + guard("update");
+      }).join("\n")}
+      ${[...new Set(ARTIFACT_REFERENCE_COLUMNS.map(([table]) => table))]
+        .map((table) => {
+          const columns = ARTIFACT_REFERENCE_COLUMNS.filter(([t]) => t === table).map(([, c]) => c);
+          const carriesUri = columns
+            .map((column) => `instr(coalesce(new.${column}, ''), 'zcode-artifact://') > 0`)
+            .join(" or ");
+          return (["insert", "update"] as const)
+            .map(
+              (action) => `
+        create trigger if not exists session_purge_log_${table}_${action} after ${action}${action === "update" ? ` of ${columns.join(", ")}` : ""} on ${table}
+        when exists(select 1 from session_purge_scan) and (${carriesUri})
+        begin insert or ignore into session_purge_reference_log(table_name, row_id) values('${table}', new.rowid); end;`,
+            )
+            .join("\n");
+        })
+        .join("\n")}
+`;
+
+const SESSION_PURGE_UPSERT_GUARDS_ID = "0028_session_purge_upsert_guards";
+/**
+ * 每张引用来源表上，一次插入可能与之冲突的唯一键（id 主键之外）。BEFORE INSERT 触发器在 ON CONFLICT
+ * 之前执行，所以 upsert 也要按「冲突的那一行原来有几处引用」比较（审查三 P2-1）。
+ */
+const UPSERT_CONFLICT_KEYS: Readonly<Record<string, ReadonlyArray<readonly string[]>>> = {
+  dwf_node: [["run_id", "site_id", "ordinal"]],
+  dwf_actor: [["run_id", "site_id", "ordinal"]],
+  dwf_event: [["run_id", "sequence"]],
+  workflow_event: [["run_id", "sequence"]],
+  workflow_activity: [["run_id", "call_path", "attempt"]],
+};
+/**
+ * 0028 的 SQL（全部幂等）：重建 22 个插入守卫，只拒绝「新增」引用。新值里某个 deleting 会话的 URI
+ * 出现次数要大于可能冲突的现有行里的最大次数（新行为 0）：真正的新行带引用照样拒绝，重写已持有
+ * 该引用的行的 upsert 与 update 一样放行。
+ */
+const SESSION_PURGE_UPSERT_GUARDS_SQL = `
+      ${ARTIFACT_REFERENCE_COLUMNS.map(([table, column]) => {
+        const uri = `'zcode-artifact://' || p.session_id || '/'`;
+        const count = (value: string) =>
+          `(length(${value}) - length(replace(${value}, ${uri}, '')))`;
+        const conflict = [["id"], ...(UPSERT_CONFLICT_KEYS[table] ?? [])]
+          .map((key) => `(${key.map((c) => `o.${c} = new.${c}`).join(" and ")})`)
+          .join(" or ");
+        return `
+        drop trigger if exists session_purge_reference_${table}_${column}_insert;
+        create trigger session_purge_reference_${table}_${column}_insert before insert on ${table}
+        when new.${column} is not null and instr(new.${column}, 'zcode-artifact://') > 0
+          and exists(select 1 from session_purge p where p.state='deleting'
+            and instr(new.${column}, ${uri}) > 0
+            and ${count(`new.${column}`)} > coalesce((select max(${count(`o.${column}`)}) from ${table} o where ${conflict}), 0))
+        begin select raise(abort, 'session-data.deleting'); end;`;
+      }).join("\n")}
+`;
+
+/** 引用守卫的最新形态：0027 之后再 0028（补齐路径重放，避免丢账时装回旧守卫）。 */
+const LATEST_PURGE_GUARDS_SQL = SESSION_PURGE_BOUNDED_GUARDS_SQL + SESSION_PURGE_UPSERT_GUARDS_SQL;
+
 export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
   {
     appVersion: "0.2.0",
@@ -987,11 +1100,32 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
   {
     id: "0025_session_permanent_deletion",
     appVersion: "0.17.1",
-    touchedTables: ["session_purge", "session_runtime_presence"],
+    // 后两张表由 apply 重放 0027 时创建（空表）。
+    touchedTables: [
+      "session_purge",
+      "session_runtime_presence",
+      "session_purge_scan",
+      "session_purge_reference_log",
+    ],
     apply(db) {
       // 结构已存在但迁移未记账时，只补缺失对象，保留删除凭据和现有触发器。
       // 原 SQL 已发布且参与 checksum，守卫仅用于执行，避免已升级数据库校验失败。
       db.exec(this.sql.replaceAll(/create (table|index|trigger) /g, "create $1 if not exists "));
+      // 0025 未记账而 0026 已记账的库（结构部分缺失后补齐）会在这里重建驻留表；0026 不会再执行，
+      // 所以重建时一并补上心跳列，否则 store 写入 heartbeat_at 会失败。
+      const presenceColumns = new Set(
+        db
+          .prepare("pragma table_info(session_runtime_presence)")
+          .all()
+          .map((row) => row.name),
+      );
+      if (!presenceColumns.has("heartbeat_at"))
+        db.exec("alter table session_runtime_presence add column heartbeat_at integer");
+      // 同理：0027/0028 已记账时它们不会再执行，而上面按 0025 原文补回的是旧版引用守卫，0027 的部分
+      // 索引、扫描表、写入日志及其触发器也可能随结构缺失一起丢了。这里总是按顺序重放 0027 与 0028
+      // 的 SQL（全部幂等）恢复到最新结构；它们未记账时随后再执行一次也不改变结果。不读迁移账本
+      // （由 runner 独占）。
+      db.exec(LATEST_PURGE_GUARDS_SQL);
     },
     sql: `
       create table session_purge (
@@ -1100,5 +1234,47 @@ export const SQLITE_MIGRATIONS: readonly SqliteMigration[] = [
         )
         .join("\n")}
     `,
+  },
+  {
+    // 驻留行心跳列：每个 store 每分钟重新 upsert 自己的行时写入，用于诊断；存活只看 pid（审查二 P1-3，
+    // 睡眠唤醒后心跳全部过期，按心跳判死会误删）。可空列：未升级的进程继续不写它。
+    // 规格 2026-12-07-storage-retention-and-compaction.md §2.4。
+    id: "0026_session_runtime_presence_heartbeat",
+    appVersion: "0.17.1",
+    touchedTables: ["session_runtime_presence"],
+    apply(db) {
+      const columns = new Set(
+        db
+          .prepare("pragma table_info(session_runtime_presence)")
+          .all()
+          .map((row) => row.name),
+      );
+      if (!columns.has("heartbeat_at"))
+        db.exec("alter table session_runtime_presence add column heartbeat_at integer");
+    },
+    sql: `
+      alter table session_runtime_presence add column heartbeat_at integer;
+    `,
+  },
+  {
+    // 保留期清理按小批准入后，引用守卫要便宜：不含附件 URI 的写入只付一次 instr，含 URI 的只扫
+    // 当前批的 deleting 凭据（部分索引）；更新只拒绝「新增」引用，已引用的保留会话仍可改写该行。
+    // 运行期间的写入日志让一次前置扫描覆盖之后的插入与更新（规格 §2.5，审查二 P1-1）。
+    id: SESSION_PURGE_BOUNDED_GUARDS_ID,
+    appVersion: "0.17.1",
+    touchedTables: ["session_purge", "session_purge_scan", "session_purge_reference_log"],
+    // 0028 已记账而 0027 丢账时，重放 0027 会把插入守卫换回旧版；随后重放 0028 恢复（幂等）。
+    apply(db) {
+      db.exec(LATEST_PURGE_GUARDS_SQL);
+    },
+    sql: SESSION_PURGE_BOUNDED_GUARDS_SQL,
+  },
+  {
+    // upsert 先过 BEFORE INSERT 守卫：插入守卫按冲突行原有的引用数比较，只拒绝新增引用
+    // （规格 §2.5，审查三 P2-1）。
+    id: SESSION_PURGE_UPSERT_GUARDS_ID,
+    appVersion: "0.17.1",
+    touchedTables: ["session_purge"],
+    sql: SESSION_PURGE_UPSERT_GUARDS_SQL,
   },
 ];

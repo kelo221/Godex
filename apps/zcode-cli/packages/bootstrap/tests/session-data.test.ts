@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  forgetSessionData,
   measureSessionDataWith,
   purgeSessionDataWith,
   type SessionDataHost,
@@ -158,5 +159,25 @@ describe("session data", () => {
     const result = await purgeSessionDataWith(host, { sessionIds: ["sess_gone"], directories: [] });
     expect(result.deleted).toEqual([{ sessionId: "sess_gone", bytes: 3 }]);
     expect(calls).toEqual(["files:sess_gone", "purge:sess_gone", "forget:sess_gone"]);
+  });
+});
+
+describe("forgetSessionData", () => {
+  it("removes each unique id from the sessions-index projection only", () => {
+    const forgotten: string[] = [];
+    const context = {
+      v4Gateway: { forgetIndexedSession: (id: string) => forgotten.push(id) },
+    } as unknown as Parameters<typeof forgetSessionData>[0];
+    expect(forgetSessionData(context, { sessionIds: ["sess_a", "sess_b", "sess_a"] })).toEqual({
+      forgotten: 2,
+    });
+    expect(forgotten).toEqual(["sess_a", "sess_b"]);
+  });
+
+  it("is a no-op without a gateway and rejects malformed params", () => {
+    const context = {} as Parameters<typeof forgetSessionData>[0];
+    expect(forgetSessionData(context, { sessionIds: ["sess_a"] })).toEqual({ forgotten: 0 });
+    expect(() => forgetSessionData(context, { sessionIds: [""] })).toThrow();
+    expect(() => forgetSessionData(context, { ids: [] })).toThrow();
   });
 });

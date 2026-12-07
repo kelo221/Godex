@@ -106,6 +106,7 @@ import * as sessionInputRepository from "./repositories/session-inputs.js";
 import * as sessionRepository from "./repositories/sessions.js";
 import * as todoRepository from "./repositories/todos.js";
 import * as usageRepository from "./repositories/usage.js";
+import { PRESENCE_HEARTBEAT_INTERVAL_MS, isPresenceLive } from "./rows.js";
 
 function forkChildSessionId(entry: SessionEntryInfo): SessionId | null {
   if (!entry.data || typeof entry.data !== "object" || Array.isArray(entry.data)) return null;
@@ -302,22 +303,85 @@ export class SqliteSessionStore
   }
 
   private readonly runtimeOwnerId = `${process.pid}:${randomUUID()}`;
+  /**
+   * 同一会话在本进程内可能被多处持有（createApp 自身、协议服务的 materializeSessionRecord），
+   * 任何一方释放都不能删掉另一方仍需要的驻留行，所以按会话计数，归零才删行（审查 P2-12）。
+   */
+  private readonly runtimeRefs = new Map<string, number>();
+  private presenceHeartbeat: ReturnType<typeof setInterval> | undefined;
 
   async assertSessionNotDeleting(id: SessionId): Promise<void> {
     if (this.db.prepare("select 1 from session_purge where session_id=?").get(id))
       throw new Error("session-data.deleting");
   }
   async registerSessionRuntime(id: SessionId): Promise<void> {
-    this.db
-      .prepare(
-        "insert or ignore into session_runtime_presence(session_id,owner_id,process_id) values(?,?,?)",
-      )
-      .run(id, this.runtimeOwnerId, process.pid);
+    const refs = this.runtimeRefs.get(id) ?? 0;
+    if (refs === 0) this.upsertPresence(id);
+    this.runtimeRefs.set(id, refs + 1);
+    this.ensurePresenceHeartbeat();
   }
   async unregisterSessionRuntime(id: SessionId): Promise<void> {
+    const refs = this.runtimeRefs.get(id) ?? 0;
+    if (refs > 1) {
+      this.runtimeRefs.set(id, refs - 1);
+      return;
+    }
+    this.runtimeRefs.delete(id);
     this.db
       .prepare("delete from session_runtime_presence where session_id=? and owner_id=?")
       .run(id, this.runtimeOwnerId);
+    if (!this.runtimeRefs.size) this.stopPresenceHeartbeat();
+  }
+
+  async listLiveRuntimeSessionIds(): Promise<SessionId[]> {
+    const now = Date.now();
+    return (
+      this.db
+        .prepare(
+          "select distinct session_id, process_id, heartbeat_at from session_runtime_presence",
+        )
+        .all() as Array<{ session_id: string; process_id: unknown; heartbeat_at: unknown }>
+    )
+      .filter((row) => isPresenceLive(row, now))
+      .map((row) => row.session_id as SessionId);
+  }
+
+  private upsertPresence(id: string): void {
+    this.db
+      .prepare(
+        `insert into session_runtime_presence(session_id,owner_id,process_id,heartbeat_at) values(?,?,?,?)
+         on conflict(session_id,owner_id) do update set heartbeat_at=excluded.heartbeat_at`,
+      )
+      .run(id, this.runtimeOwnerId, process.pid, Date.now());
+  }
+
+  /**
+   * 驻留行心跳（规格 §2.4）：每分钟按主键重新 upsert 本进程登记的每个会话，而不是只 update——
+   * 别的进程误删了本行（例如睡眠唤醒期间把本进程当成已死）时，下一分钟就补回来（审查二 P1-3）。
+   * 定时器 unref，不阻止进程退出。
+   */
+  private ensurePresenceHeartbeat(): void {
+    if (this.presenceHeartbeat) return;
+    this.presenceHeartbeat = setInterval(
+      () => this.refreshPresenceRows(),
+      PRESENCE_HEARTBEAT_INTERVAL_MS,
+    );
+    this.presenceHeartbeat.unref?.();
+  }
+
+  private refreshPresenceRows(): void {
+    for (const id of this.runtimeRefs.keys()) {
+      try {
+        this.upsertPresence(id);
+      } catch {
+        // 忙、已关闭或该会话正被删除（守卫触发器拒绝）：下一分钟再试。
+      }
+    }
+  }
+
+  private stopPresenceHeartbeat(): void {
+    if (this.presenceHeartbeat) clearInterval(this.presenceHeartbeat);
+    this.presenceHeartbeat = undefined;
   }
   async inspectSessionDeletion(id: SessionId) {
     return sessionRepository.inspectSessionDeletion(this.db, id, this.runtimeOwnerId);
@@ -346,6 +410,8 @@ export class SqliteSessionStore
   }
 
   close(): void {
+    this.stopPresenceHeartbeat();
+    this.runtimeRefs.clear();
     this.db
       .prepare("delete from session_runtime_presence where owner_id=?")
       .run(this.runtimeOwnerId);

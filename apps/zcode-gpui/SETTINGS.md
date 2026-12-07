@@ -329,7 +329,8 @@ Native visual/executable restart and actual memory-tool execution remain evidenc
 
 ## GPUI-only preferences file
 
-`gpuiVoice`, `gpuiNoiseFree`, `gpuiCodeSearch`, `gpuiLspDiagnostics` and `gpuiAutoCompact` are stored in
+`gpuiVoice`, `gpuiNoiseFree`, `gpuiCodeSearch`, `gpuiLspDiagnostics`, `gpuiAutoCompact` and
+`gpuiStorageRetention` (Settings › Storage, see PARITY.md "Storage cleanup") are stored in
 `~/.zcode/v2/gpui_settings.json`, next to `setting.json`, never in `setting.json` itself. The
 Electron desktop rewrites `setting.json` whole from its own typed copy and drops keys it doesn't
 model: on 2026-10-21 an Electron start erased `gpuiVoice`, so voice was off after the next GPUI

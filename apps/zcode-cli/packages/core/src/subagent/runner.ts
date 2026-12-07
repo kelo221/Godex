@@ -62,7 +62,11 @@ import {
   localAgentSubagentResult,
   type LocalAgentTaskNotificationInput,
 } from "./completion-notification.js";
-import { listSessionSubagents, readAgentMetadataSnapshot } from "./agent-index.js";
+import {
+  isAgentRecordPurged,
+  listSessionSubagents,
+  readAgentMetadataSnapshot,
+} from "./agent-index.js";
 import { filterSubagentChildToolNames } from "./tool-policy.js";
 import {
   createSubagentWorktree,
@@ -1260,6 +1264,18 @@ async function sendMessageToLocalAgent(
 
   const task = await resolveLocalAgentTask(options, registry, request);
   if (!task) {
+    // 子会话已被存储清理删除（父任务保留）：明确说明不能续接，而不是「找不到」让模型反复重试。
+    if (
+      await isAgentRecordPurged(
+        resolveAgentOutputRootDir(options.outputRootDir),
+        request.sessionId,
+        request.to,
+      )
+    )
+      return createSendMessageFailure(
+        request,
+        `Subagent ${request.to}'s transcript was removed by storage cleanup; it can't be resumed. Start a new Agent instead.`,
+      );
     return createSendMessageFailure(
       request,
       `No subagent ${request.to} found in this session. Use ListAgents to see this session's subagents and their IDs.`,

@@ -636,6 +636,12 @@ export class ConversationV4Gateway {
   private readonly publishers = new Map<string, ConversationTopicPublisher>();
   /** sessions-index：workspaceId → 列表 publisher（与 conversation 并列，独立 seq/logEpoch）。 */
   private readonly indexPublishers = new SessionsIndexPublisherRegistry();
+  /**
+   * 已彻底删除/被存储清理删除的会话 ID（本后端进程生命周期内）。之后才建的 sessions-index 投影、
+   * 以及正在建、种子取自删除之前的投影，都要在发布前剔除它们（审查二 P2-1）。ID 不会复用：
+   * 删除凭据作为墓碑挡住同 ID 重新插入。
+   */
+  private readonly forgottenSessionIds = new Set<string>();
   /** workspace-config：workspaceId → 配置目录 publisher（conflated 整体替换态）。 */
   private readonly configPublishers = new Map<string, WorkspaceConfigPublisher>();
   /** 已完成首次 hydration 的 session（避免重复重建 / 双计，见 hydratePublisher）。 */
@@ -1459,7 +1465,10 @@ export class ConversationV4Gateway {
       const mergedLegacy = refreshed ? existing.mergeMissingStoredSummaries(refreshed) : false;
       const mergedWorktree =
         worktreeSummaries.length > 0 && existing.mergeMissingStoredSummaries(worktreeSummaries);
-      if (mergedLegacy || mergedWorktree) this.flushIndex(workspaceId);
+      if (mergedLegacy || mergedWorktree) {
+        this.dropForgottenSessions(existing);
+        this.flushIndex(workspaceId);
+      }
       return existing;
     }
     const publisher = new SessionsIndexPublisher(
@@ -1483,6 +1492,8 @@ export class ConversationV4Gateway {
         this.resolveIndexMeta(sessionId),
       );
     }
+    // 种子读取是异步的：forget 可能在读取期间到达，那时这个投影还不在注册表里，遍历不到它。
+    this.dropForgottenSessions(publisher);
     this.indexPublishers.set(workspaceId, publisher);
     return publisher;
   }
@@ -3038,10 +3049,15 @@ export class ConversationV4Gateway {
    * 不移除会让已存在的投影在下次快照里带回该会话，Host 会把它当作新发现的会话重新登记。
    */
   forgetIndexedSession(sessionId: string): void {
+    this.forgottenSessionIds.add(sessionId);
     for (const workspaceId of this.indexPublishers.keys()) {
       if (this.indexPublishers.get(workspaceId)?.removeSession(sessionId))
         this.flushIndex(workspaceId);
     }
+  }
+
+  private dropForgottenSessions(publisher: SessionsIndexPublisher): void {
+    for (const sessionId of this.forgottenSessionIds) publisher.removeSession(sessionId);
   }
 
   /**
