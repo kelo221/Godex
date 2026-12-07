@@ -80,6 +80,16 @@ model ──codemode{code}──► turn loop（ToolCallScheduled → row + Tool
 - 输出：`Script completed|failed in Xs`，之后是文本项（多项时带 `==> text N/M <==`）、
   `<console_output>`、失败时 `Script error:`。超过 `max_output_tokens`（缺省 10000，按 4 字符/token
   估算）时保留首尾并注明省略的字符数（不写临时文件）；预算为 0 时只返回省略说明。最多 4 张图片作为图片内容返回。
+- 工具名：脚本里的名字以 `ALL_TOOLS` 为准（GCode 注册名，非法字符换成 `_`）。外层 Host 可能把工具改名后
+  再交给模型（例如 `mcp__select_sight__gossip_Edit`，前缀里还夹着每个工具不同的随机词），GCode 无法得知这些名字，
+  所以脚本前插入一行别名垫片：访问不存在的 `tools.<x>` 时，取 `x` 以 `_<name>` 结尾的最长注册名
+  （`..._Edit` → `Edit`，`..._NotebookEdit` 不会命中 `Edit`）；都不命中时仍由 pi 的 guard 报错并给出近似名。
+  垫片不含换行，脚本行号不变。
+- 调用清单（ledger）：handler 为每个嵌套调用记录序号、工具名、关键参数（`file_path`、`path`、`command`、
+  `pattern`、`url` 等，缺省取第一个字符串参数，截断并脱敏）、状态（ok / error / unfinished）与一行结果摘要。
+  脚本失败时清单放在 `Script error:` 之前，并标出错误信息与脚本错误相同的那次调用（即让脚本停下的调用）；
+  未结束的调用标为 unfinished（脚本结束时被取消，可能已生效）。脚本成功但没有任何文本、console 或返回值时
+  也输出清单。清单最多 100 行，超出的只计数。
 - 嵌套调用在 hook 中附加的上下文追加在输出之后。
 - `output.display = {kind:"codemode", ok, calls[{name, status, durationMs}], truncated?, media?}`，最多 100 条，
   供 UI 列出嵌套调用；`shared` 的 `toolResultDisplaySchema` 与 contracts 的成员同步。
@@ -124,6 +134,8 @@ Bun build entrypoint 嵌入，`workerUrl` 为 `"./codemode-worker.js"`；`quickj
 - 嵌套 Read 成功且结果已脱敏；plan mode 下嵌套 Bash/Write 被拒，脚本收到拒绝。
 - PreToolUse hook 的拒绝与改写输入生效。
 - 禁止项抛错；轮次取消会取消进行中的嵌套调用；非只读调用串行。
+- `tools.Edit` 与外层改名后的 `tools.mcp__select_sight__gossip_Edit` 都能调用同一工具。
+- 脚本依次 Edit(A) 成功、Edit(B) 成功、Edit(C) 抛错时，输出列出 A、B 为 ok，C 为让脚本停下的错误。
 - 嵌套调用不产生 V4 行、不产生 ToolPart。
 - store：写入后可读、resume 后仍在、rewind 到更早消息后丢弃之后的写入。
 - `only` 模式的工具暴露；Explore 子 Agent 有 codemode 且只能调用自身工具。

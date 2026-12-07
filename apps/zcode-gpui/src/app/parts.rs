@@ -193,6 +193,7 @@ impl RootView {
         let popup = suggestions.map(|s| self.render_autocomplete_popup(&s, cx));
         let att_tray = Self::render_attachment_tray(&composer, cx);
         let attach_btn = Self::render_attach_button(cx);
+        let dictation_btn = self.dictation_button(cx);
         let view = cx.weak_entity();
         let held_confirmation = self.held_queue_confirmation(cx);
         let new_task = self
@@ -218,6 +219,7 @@ impl RootView {
             .children(self.reference_feedback(cx))
             .children(self.slash_catalog_feedback(cx))
             .children(self.waking_send_feedback(cx))
+            .children(self.dictation_strip(cx))
             .children(popup)
             .child(
                 div()
@@ -255,6 +257,7 @@ impl RootView {
                             .items_center()
                             .gap_1()
                             .child(attach_btn)
+                            .children(dictation_btn)
                             .child(self.mode_menu(cx))
                             .child(self.noise_toggle(cx))
                             .children(self.auto_compact_toggle(cx))

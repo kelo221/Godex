@@ -207,6 +207,59 @@ describe("codemode tool", () => {
     expect(output.text).not.toContain("Hidden");
   });
 
+  it("resolves host-prefixed tool names to the registered tool", async () => {
+    const edit = probe("Edit", async () => ({ text: "edited" }));
+    const notebookEdit = probe("NotebookEdit", async () => ({ text: "notebook" }));
+    const { run } = setup({ tools: [edit, notebookEdit] });
+    const { output } = await run(`
+      const a = await tools.Edit({});
+      const b = await tools.mcp__select_sight__gossip_Edit({});
+      const c = await tools.mcp__select_sight__x_NotebookEdit({});
+      let missing = "";
+      try { tools.mcp__select_sight__x_Nope; } catch (error) { missing = error.message; }
+      return [a, b, c, missing.includes("does not exist")].join("|");
+    `);
+    expect(output.ok).toBe(true);
+    expect(output.text).toContain("edited|edited|notebook|true");
+  });
+
+  it("lists applied calls and the failing call when the script throws", async () => {
+    const edit = probe(
+      "Edit",
+      async (input) => {
+        const { file_path } = input as { file_path: string };
+        if (file_path === "C.ts") throw new Error("old_string not found in C.ts");
+        return { text: `updated ${file_path}` };
+      },
+      { readOnly: false },
+    );
+    const { run } = setup({ tools: [edit] });
+    const { output } = await run(`
+      await tools.Edit({ file_path: "A.ts" });
+      await tools.Edit({ file_path: "B.ts" });
+      await tools.Edit({ file_path: "C.ts" });
+      text("unreachable");
+    `);
+    expect(output.ok).toBe(false);
+    expect(output.text).toContain("2 ok, 1 failed");
+    expect(output.text).toContain('1. [ok] Edit file_path="A.ts" -> updated A.ts');
+    expect(output.text).toContain('2. [ok] Edit file_path="B.ts" -> updated B.ts');
+    expect(output.text).toMatch(
+      /3\. \[error\] Edit file_path="C\.ts" -> .*old_string not found.*<- this error stopped the script/u,
+    );
+    expect(output.text.indexOf("Tool calls before")).toBeLessThan(
+      output.text.indexOf("Script error:"),
+    );
+  });
+
+  it("lists calls on success only when the script printed nothing", async () => {
+    const { run } = setup({ tools: [echo] });
+    const quiet = await run(`await tools.Echo({ value: "a" });`);
+    expect(quiet.output.text).toContain('Tool calls (1 ok):\n1. [ok] Echo value="a" -> echo:a');
+    const loud = await run(`return await tools.Echo({ value: "a" });`);
+    expect(loud.output.text).not.toContain("Tool calls");
+  });
+
   it("serializes nested calls that are not concurrency safe", async () => {
     let active = 0;
     let maxActive = 0;

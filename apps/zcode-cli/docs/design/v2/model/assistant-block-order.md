@@ -264,8 +264,11 @@ live 调用方：`commitAssistantToTurnRequest`、取消路径、streaming coord
 没有工具调用、每个块都是思考或纯空白文字（含 `(no content)`）时，删除这条 assistant，有序条目和旧条目用同一条
 判断。删除在 core 请求投影的第一步，只在 Anthropic Messages 协议执行
 （[Anthropic Reasoning History Replay](./anthropic-reasoning-history-replay.md)「Core: which assistant messages exist」）。
-adapter 不删除也不合并消息。字符串 content 和空数组不删除：完全没有输出的回复存成空字符串，带着 usage，
-留作估算锚点；空数组的每个块都满足条件，也单独排除。
+adapter 不删除也不合并消息（GCode：Anthropic 投影边界仍删除空 assistant，只兜住不经 core 投影的调用方）。
+字符串 content 和空数组同样按这条规则判断：只有空白或 `(no content)` 的字符串、空数组都删除。完全没有输出的回复
+（如 Speak-only 步骤后模型回 `text=""`）存成空字符串，带着 usage，仍留作估算锚点——估算和 microcompact 不打开删除开关。
+GCode 修复（2026-11-19）：原先字符串和空数组不删，adapter 晚于 MCS 落点删掉它们，system 直接接 user，
+provider 返回 400「role 'system' must precede an 'assistant' message」，之后整个会话的请求都失败。
 
 - 只有空白文字的有序回复（例如模型只回了 `"\n\n"`）会被删除。这是本次带来的变化：
   改动前没有思考块的回复 content 是字符串，这条规则只处理数组，所以不生效。live 发出 `"\n\n"`；

@@ -377,6 +377,7 @@ impl AppState {
                             }
                         }
                     }
+                    "antigravity/changed" => self.apply_antigravity_changed(&params),
                     _ => {}
                 }
                 true

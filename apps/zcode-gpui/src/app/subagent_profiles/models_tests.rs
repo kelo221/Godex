@@ -209,6 +209,20 @@ fn model_choices_are_provider_grouped_searchable_and_require_supported_api() {
 }
 
 #[test]
+fn antigravity_models_are_offered_to_subagents() {
+    let mut raw = raw_view();
+    let mut agy = raw["providers"][0].clone();
+    agy["providerId"] = json!("antigravity");
+    agy["providerName"] = json!("Antigravity");
+    raw["providers"].as_array_mut().unwrap().push(agy);
+    let view: ModelSelectionView = serde_json::from_value(raw).unwrap();
+    let groups = model_choices(&view, "");
+    assert_eq!(groups.len(), 2);
+    assert_eq!(groups[1].provider_id, "antigravity");
+    assert!(view.complete_selection("antigravity", "new").is_ok());
+}
+
+#[test]
 fn model_selection_schema_trims_and_rejects_unknown_options() {
     let selection: ModelSelection = serde_json::from_value(json!({"providerId":" fixture ",
         "modelId":" old ","options":{"reasoningLevel":" old-low "}}))

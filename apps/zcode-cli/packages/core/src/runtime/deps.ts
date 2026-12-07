@@ -118,6 +118,7 @@ export type {
   AutomationPort,
   OffPeakPort,
   VoicePort,
+  AntigravityUsagePort,
   CodeSearchPort,
   DiagnosticsPort,
   WorktreeIsolationPort,

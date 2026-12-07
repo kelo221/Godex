@@ -57,6 +57,7 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
+  createAntigravityCatalogFileSource,
   createNodeProviderRuntimePathEnv,
   NodeModelSelectionConfigRepository,
   PERSONAL_PROVIDER_CONFIG_FILE_NAME,
@@ -1761,9 +1762,15 @@ export function createLocalServices(options: {
   let providerConnectivityAgentService:
     | Pick<IZCodeAgentService, "testModelConnectivity">
     | undefined;
+  // Antigravity 模型目录由 CLI 进程写入；这里只读，让设置页与子 agent 选择器也能看到这些模型。
+  const antigravityCatalogSource = createAntigravityCatalogFileSource({
+    root: join(resolveAppConfigDir(), "antigravity"),
+  });
   const providerRuntime = createProviderRuntimeFromConfigRuntime({
     configRuntime: providerConfigRuntime,
     accountSource: accountProviderConfigSource,
+    externalSource: antigravityCatalogSource,
+    disposeExternalSource: () => antigravityCatalogSource.dispose(),
     modelSelectionConfiguredDefaultSource,
     disposeModelSelectionConfiguredDefaultSource: () =>
       modelSelectionConfiguredDefaultSource.dispose(),

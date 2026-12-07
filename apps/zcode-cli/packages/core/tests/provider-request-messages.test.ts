@@ -1099,6 +1099,10 @@ describe("buildProviderRequestMessages", () => {
       ["reasoning-only", reasoningOnly],
       ["blank", { role: "assistant", content: [{ type: "text", text: "\n\n" }] }],
       ["placeholder", { role: "assistant", content: [{ type: "text", text: "(no content)" }] }],
+      // GCode：Speak-only 步骤后模型回 text=""，存成空字符串；旧条目也可能是空白字符串或空数组。
+      ["empty string", { role: "assistant", content: "" }],
+      ["blank string", { role: "assistant", content: " \n" }],
+      ["empty array", { role: "assistant", content: [] }],
       [
         "reasoning and blank",
         {
@@ -1226,6 +1230,37 @@ describe("buildProviderRequestMessages", () => {
       },
     );
 
+    // GCode 回归（2026-11-19）：Speak 工具结果之后模型空回复（content ""），随后用户发新消息。
+    // 原先 core 保留 ""、MCS system 落在它前面，adapter 再删掉它，请求变成 system 直接接 user 而 400。
+    it("keeps a valid request when the empty reply after a Speak-only step is dropped", () => {
+      const result = buildProviderRequestMessages({
+        entries: [
+          entry(user("write the doc"), "real_user"),
+          entry({
+            role: "assistant",
+            content: "",
+            toolCalls: [{ id: "speak-1", name: "Speak", input: { message: "done" } }],
+          }),
+          entry(toolResult("spoken")),
+          attachment("environment", "env after speak"),
+          entry({ role: "assistant", content: "" }),
+          entry(user("how much did we gain?"), "real_user"),
+        ],
+        useMidConversationSystem: true,
+        ...FOLD,
+        ...DROP,
+      });
+      const messages = result.messages;
+
+      messages.forEach((message, index) => {
+        if (message.role === "system")
+          expect(messages[index + 1]?.role ?? "assistant").toBe("assistant");
+      });
+      expect(roles(messages).filter((role) => role === "assistant")).toHaveLength(1);
+      expect(JSON.stringify(messages)).toContain("env after speak");
+      expect(messages.map(providerText).join("")).toContain("how much did we gain?");
+    });
+
     it.each([
       [
         "a tool call",
@@ -1236,9 +1271,7 @@ describe("buildProviderRequestMessages", () => {
         },
       ],
       ["visible text", { role: "assistant", content: [{ type: "text", text: "partial" }] }],
-      ["legacy string content", { role: "assistant", content: " " }],
-      // 留作估算锚点的空回复存成空字符串（上一条）；空数组的 every 恒为真，要单独排除。
-      ["empty content", { role: "assistant", content: [] }],
+      ["visible string content", { role: "assistant", content: "partial" }],
     ] satisfies [string, ModelInputMessage][])("keeps a reply with %s", (_label, reply) => {
       const result = buildProviderRequestMessages({
         entries: preempted(reply),

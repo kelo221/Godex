@@ -34,6 +34,7 @@ import {
   getOrCreateTextBlock,
 } from "./reasoning-stream.js";
 import { createRefreshRuntimeHeadersBeforeModelAttempt } from "./model-runtime-headers.js";
+import { createAgentSessionContext } from "../helpers/agent-session-context.js";
 import { isOutputTokenLimitFinishReason } from "./turn-output-token-continuation.js";
 import {
   recordRequestContextComposition,
@@ -133,6 +134,8 @@ export async function runModelTextRequest(
         : {}),
     },
     statusSink,
+    // 外部 agent 模型（Antigravity）按会话绑定自己的上下文并经此请求授权；普通 provider 忽略。
+    agentSession: createAgentSessionContext(this, projectedOptions.traceContext),
     traceContext: projectedOptions.traceContext,
     refreshRuntimeHeadersBeforeAttempt: createRefreshRuntimeHeadersBeforeModelAttempt(this, {
       abortSignal: projectedOptions.abortSignal,

@@ -8,6 +8,7 @@ import {
   createFailClosedAccountProviderConfigSnapshot,
   createProviderSettingsMutationTarget,
   type AccountProviderConfigSnapshot,
+  type ExternalProviderSnapshot,
   type ProviderConfigSnapshot,
   type ProviderSettingsMutationTarget,
   type ProviderSource,
@@ -41,6 +42,9 @@ export interface ProviderRuntimeDependencies {
   readonly testConnectivity?: ProviderSettingsConnectivityTester;
   readonly modelSelectionConfiguredDefaultSource?: ModelSelectionConfiguredDefaultSource;
   readonly disposeModelSelectionConfiguredDefaultSource?: () => void;
+  /** 运行时直接给出的 Provider（Antigravity 模型目录）；与 CLI Registry 发布同一份。 */
+  readonly externalSource?: ProviderSource<ExternalProviderSnapshot>;
+  readonly disposeExternalSource?: () => void;
 }
 
 interface RefreshableProviderSource<TSnapshot> extends ProviderSource<TSnapshot> {
@@ -74,6 +78,7 @@ export class ProviderRuntime {
   readonly #disposeBuiltinRecovery: () => void;
   readonly #modelSelectionRuntime: IModelSelectionService & { dispose(): void };
   readonly #disposeModelSelectionConfiguredDefaultSource?: () => void;
+  readonly #disposeExternalSource?: () => void;
   #startPromise: ReturnType<ProviderRegistryService["start"]> | null = null;
   #disposed = false;
 
@@ -82,6 +87,7 @@ export class ProviderRuntime {
     this.#disposeAccountSource = dependencies.disposeAccountSource;
     this.#disposeModelSelectionConfiguredDefaultSource =
       dependencies.disposeModelSelectionConfiguredDefaultSource;
+    this.#disposeExternalSource = dependencies.disposeExternalSource;
     this.configService = this.#configRuntime.configService;
     const accountSource: RefreshableProviderSource<AccountProviderConfigSnapshot> =
       dependencies.accountSource ?? new EmptyAccountProviderConfigSource(this.configService);
@@ -97,6 +103,7 @@ export class ProviderRuntime {
     this.registryService = new ProviderRegistryService({
       configSource: this.configService,
       accountSource,
+      ...(dependencies.externalSource ? { externalSource: dependencies.externalSource } : {}),
     });
     const mutations = createSettingsMutationTarget(
       this.#configRuntime,
@@ -137,6 +144,7 @@ export class ProviderRuntime {
     this.registryService.dispose();
     this.#disposeAccountSource?.();
     this.#disposeModelSelectionConfiguredDefaultSource?.();
+    this.#disposeExternalSource?.();
     this.#configRuntime.dispose();
   }
 }

@@ -4,6 +4,8 @@ import {
   parseAccountProviderConfigMap,
   type AccountProviderConfigSnapshot,
   type AccountProviderStates,
+  type ExternalProviderSnapshot,
+  type ProviderSource,
 } from "@zcode/provider";
 import {
   isBuiltinModelProviderId,
@@ -31,6 +33,8 @@ import {
 } from "./standalone-account-provider-runtime.js";
 
 export interface ProcessProviderRegistryRuntimeOptions {
+  /** 进程级外部 Provider 来源（Antigravity 模型目录）。 */
+  readonly externalSource?: ProviderSource<ExternalProviderSnapshot>;
   /** Standalone Prompt CLI / TUI 自己拥有账号凭据与旧配置的一次性导入。 */
   readonly standalone?: {
     readonly credentialStore?: SharedZCodeCredentialStore;
@@ -86,6 +90,7 @@ export async function startProcessProviderRegistryRuntime(
       : {}),
     onZCodeBuiltinRefreshError: options.standalone?.onBuiltinRefreshError,
     accountSource,
+    ...(options.externalSource ? { externalSource: options.externalSource } : {}),
     ...(credentialStore
       ? {
           createAccountSource(configService) {

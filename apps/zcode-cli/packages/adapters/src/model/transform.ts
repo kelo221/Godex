@@ -106,6 +106,8 @@ export function toAiSdkMessages(
         // "text content blocks must be non-empty" 拒绝，且之后每轮都会回放，会话永久卡死。
         // 只在投影边界丢弃，不改写会话事实，已损坏的会话也能恢复。AI SDK 会合并随后相邻的
         // user 消息；OpenAI 兼容端点（如 DeepSeek）需要交替角色，仍保留空 assistant。
+        // core 投影已在 MCS 落点之前删除这类回复（dropReasoningOnlyOrBlankAssistants），这里只兜住
+        // 不经 core 投影、自行拼消息的调用方；在这里删除 MCS 落点之后的回复会让 system 直接接 user。
         if (content.length === 0 && isAnthropicWire(options)) break;
         transformedMessages.push({
           role: "assistant",
@@ -348,7 +350,11 @@ function toAiSdkAssistantContent(
           // 旧会话会永久卡死。只在旧条目路径丢弃，有序条目交给规则 a（保留思考块之间的空白）。
           .filter(
             (block) =>
-              !(block.type === "text" && block.text.trim().length === 0 && isAnthropicWire(options)),
+              !(
+                block.type === "text" &&
+                block.text.trim().length === 0 &&
+                isAnthropicWire(options)
+              ),
           )
           .flatMap((block) => contentBlockToAiSdkAssistantParts(block, options));
 

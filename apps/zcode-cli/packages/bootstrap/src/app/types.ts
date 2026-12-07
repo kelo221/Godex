@@ -42,6 +42,7 @@ import type {
   ModelUsage,
   OffPeakPort,
   VoicePort,
+  AntigravityUsagePort,
   CodeSearchPort,
   DiagnosticsPort,
   WorktreeIsolationPort,
@@ -120,7 +121,10 @@ import type { ModelProviderSourceTitle } from "../model-config.js";
 import type { ZCodeInstalledPluginData } from "../plugins.js";
 import type { SessionTranscriptMessage } from "../session-transcript.js";
 import type { NodeReplBrowserBroker } from "./node-repl-browser-broker.js";
-import type { ProviderRegistryModelSource } from "./provider-registry-model-runtime.js";
+import type {
+  AgentModelFactory,
+  ProviderRegistryModelSource,
+} from "./provider-registry-model-runtime.js";
 import type { WorkspaceHookReviewCommandResult } from "./workspace-hook-review-controller.js";
 export type { ZCodeModelOption } from "@zcode/shared";
 
@@ -182,6 +186,8 @@ export interface ZCodeAppOptions {
   modelAdapter?: AiSdkModelAdapter;
   /** Worker 进程拥有的 Registry；App 只借用，不负责释放。 */
   providerRegistry: ProviderRegistryModelSource;
+  /** 外部 agent Provider（Antigravity）的 Model 创建入口；进程级，App 只借用。 */
+  agentModels?: AgentModelFactory;
   resolveEffectiveModelSelection?: (selection: ModelSelection) => EffectiveModelSelectionResult;
   /** 新 Session 使用的 Environment 默认选择；仅在没有显式 runtime modelSelection 时参与初始化。 */
   configuredDefaultModelSelection?: ModelSelection;
@@ -247,6 +253,8 @@ export interface ZCodeAppOptions {
   automationPort?: AutomationPort;
   offPeakPort?: OffPeakPort;
   voicePort?: VoicePort;
+  /** agy 配额（GCode fork）；在场即注册 AntigravityUsage，Agent launch 前检查。 */
+  antigravityUsagePort?: AntigravityUsagePort;
   codeSearchPort?: CodeSearchPort;
   diagnosticsPort?: DiagnosticsPort;
   /** 本地 git 工作区的 Agent `isolation: "worktree"`；缺席时该选项明确报错。 */

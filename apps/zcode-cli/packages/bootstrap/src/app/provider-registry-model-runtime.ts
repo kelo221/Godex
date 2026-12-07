@@ -22,9 +22,18 @@ export interface ProviderRegistryModelSource {
 
 type ApiProviderModelAdapter = Pick<AiSdkModelAdapter, "createModel">;
 
+/**
+ * 不经过 AI SDK 的 Provider（外部 agent，例如 Antigravity agy）的 Model 创建入口。
+ * 返回 undefined 表示不是它的 Provider，继续走 AI SDK adapter。
+ */
+export interface AgentModelFactory {
+  createModel(provider: Provider, model: ProviderModel, reasoningLevel: string): Model | undefined;
+}
+
 interface ApiProviderModelRuntimeOptions {
   readonly registry: ProviderRegistryModelSource;
   readonly modelAdapter: ApiProviderModelAdapter;
+  readonly agentModels?: AgentModelFactory;
 }
 
 /**
@@ -33,11 +42,13 @@ interface ApiProviderModelRuntimeOptions {
 export class ApiProviderModelRuntime {
   readonly #registry: ProviderRegistryModelSource;
   readonly #modelAdapter: ApiProviderModelAdapter;
+  readonly #agentModels?: AgentModelFactory;
   #started = false;
 
   constructor(options: ApiProviderModelRuntimeOptions) {
     this.#registry = options.registry;
     this.#modelAdapter = options.modelAdapter;
+    this.#agentModels = options.agentModels;
   }
 
   readonly modelFactory: RuntimeModelFactory = (target): Model => {
@@ -71,6 +82,12 @@ export class ApiProviderModelRuntime {
     // 输出预算属于单次请求，由 Agent 执行链显式决定，不能在 ModelFactory 中静默绑定。
     // Selection 已在上面的 Registry 边界完成校验，Factory 不再承担任何缺省修复。
     const normalReasoningLevel = target.selection.options!.reasoningLevel!;
+    const agentModel = this.#agentModels?.createModel(
+      provider,
+      registryModel,
+      normalReasoningLevel,
+    );
+    if (agentModel) return agentModel;
     return this.#modelAdapter.createModel({
       providerId: provider.providerId,
       modelId: registryModel.modelId,
@@ -81,8 +98,7 @@ export class ApiProviderModelRuntime {
       // 门禁一一对应：漏掉 highspeed 会在这里丢掉 source，导致 runner 端 requestAuth 缺失、
       // 本轮在发送前抛 model_request_auth_missing。
       ...(provider.config.access.type === "zhipu-account" &&
-      (provider.config.access.mode === "off-peak" ||
-        provider.config.access.mode === "highspeed")
+      (provider.config.access.mode === "off-peak" || provider.config.access.mode === "highspeed")
         ? {
             requestDependencies: {
               requestAuth: {

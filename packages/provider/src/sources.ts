@@ -6,6 +6,7 @@ import {
   type ModelConfigRules,
 } from "./config/index.js";
 import type { AccountProviderStates } from "./account-provider-state.js";
+import type { Provider } from "./resolver.js";
 
 export interface ProviderSource<TSnapshot> {
   read(): Promise<TSnapshot>;
@@ -29,6 +30,12 @@ export interface AccountProviderConfigSnapshot {
   readonly basedOnZCodeBuiltinRevision: string;
   readonly providers: ProviderConfigMap;
   readonly states?: AccountProviderStates;
+}
+
+/** 运行时服务直接给出的完整 Provider（见 ProviderRegistryServiceDependencies.externalSource）。 */
+export interface ExternalProviderSnapshot {
+  readonly revision: string;
+  readonly providers: readonly Provider[];
 }
 
 /** 首次 Account 事实尚未到达时，基于当前 Built-in 生成可发布的 fail-closed Overlay。 */

@@ -77,6 +77,7 @@ export default defineConfig({
             "apps/zcode-browser-extension/test/**/*.test.ts",
             "packages/shared/test/zcodeProtocolSpeak.test.ts",
             "packages/shared/test/zcodeProtocolV4CodemodeDisplay.test.ts",
+            "packages/shared/test/zcodeProtocolAntigravity.test.ts",
           ],
         },
       },

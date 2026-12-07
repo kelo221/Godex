@@ -67,6 +67,7 @@ export class ToolExecutorImpl implements ToolExecutor {
       automationPort: options.automationPort,
       offPeakPort: options.offPeakPort,
       voicePort: options.voicePort,
+      antigravityUsagePort: options.antigravityUsagePort,
       speakCadence: options.speakCadence,
       codeSearchPort: options.codeSearchPort,
       diagnosticsPort: options.diagnosticsPort,

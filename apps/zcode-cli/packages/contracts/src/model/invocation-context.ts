@@ -74,6 +74,12 @@ export interface ModelInvocationContext {
   /** 准入端口；runtime 从 deps 带入，adapter 每次尝试先 acquire。 */
   modelRequestAdmission?: ModelRequestAdmission;
   statusSink?: ModelStatusSink;
+  /**
+   * 外部 agent 模型（Antigravity agy，见 docs/plans/2026-11-16-antigravity-acp-accounts-plan.md §4）
+   * 需要知道是哪个会话的回合：agy 自己保存上下文，executor 按 sessionId 绑定 agy 会话。
+   * 只由主回合（含子 agent）的模型调用设置；普通 provider 忽略。
+   */
+  agentSession?: ModelAgentSessionContext;
   traceContext?: TraceContext;
   streamIdleTimeoutRetryNumber?: number;
   streamRecovery?: ModelStreamRecoveryStatus;
@@ -92,6 +98,35 @@ export interface ModelInvocationContext {
     headersApplied: boolean;
     requestAuth?: ModelRequestAuth;
   }>;
+}
+
+/** 外部 agent 执行的一个动作（agy 的工具调用），用于向用户请求授权。 */
+export interface ModelAgentPermissionRequest {
+  /** 已作为 provider-executed tool call 发出的 id。 */
+  toolCallId: string;
+  toolName: string;
+  title: string;
+  /** ACP tool kind（read、edit、execute…）；协作模式据此决定是否自动放行。 */
+  kind?: string;
+  input: unknown;
+}
+
+export type ModelAgentPermissionDecision = "allow_once" | "allow_always" | "reject";
+
+export interface ModelAgentSessionContext {
+  /** GCode 会话 id；子 agent 用自己的 id。 */
+  sessionId: string;
+  /** agy 会话的工作目录（workspacePath）。 */
+  cwd: string;
+  /** 计划模式或工具白名单不含写文件工具：所有写入 / 命令请求直接拒绝。 */
+  readOnly: boolean;
+  /** 子 agent 的 profile 提示词（agent .md 正文）；新开 agy 会话时放在第一条消息前面。主会话不设置。 */
+  instructions?: string;
+  /** 缺省时一律拒绝。 */
+  requestPermission?: (
+    request: ModelAgentPermissionRequest,
+    signal?: AbortSignal,
+  ) => Promise<ModelAgentPermissionDecision>;
 }
 
 /** Adapter 为单个物理请求 attempt 使用的动态鉴权材料。 */

@@ -17,6 +17,7 @@ mod backend;
 mod browser_bridge;
 mod composer;
 mod conversation;
+mod dictation;
 mod files;
 mod provider_settings;
 pub mod remote;

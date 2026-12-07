@@ -217,6 +217,7 @@ function formatAgentOutputForModel(output: unknown): string {
         : []),
       formatAgentContinuation(data.agentId),
       formatAgentUsage(data),
+      ...(data.quotaNotice ? [data.quotaNotice] : []),
     ].join("\n");
     const report =
       childText.trim().length > 0
@@ -229,6 +230,7 @@ function formatAgentOutputForModel(output: unknown): string {
     "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)",
     `agentId: ${data.agentId} (internal ID - do not mention to user. Use SendMessage with to: '${data.agentId}', summary: '<5-10 word recap>' to continue this agent.)`,
     "The agent is working in the background. You will be notified automatically when it completes. You know nothing about its results until that notification arrives — do not report, assume, or predict them; continue other work or respond to the user in the meantime.",
+    ...(data.quotaNotice ? [data.quotaNotice] : []),
   ];
 
   if (data.canReadOutputFile) {

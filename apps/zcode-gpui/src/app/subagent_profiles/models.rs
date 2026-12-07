@@ -203,15 +203,19 @@ impl std::fmt::Display for SelectionError {
     }
 }
 
+/// Antigravity 模型也可以给子 agent 用：2026-12 更新的条款允许把 agy 当子 agent 调用
+/// （docs/plans/2026-11-16-antigravity-acp-accounts-plan.md §1 规则 5），不再单独排除。
+impl ModelProvider {
+    fn offered_to_subagents(&self) -> bool {
+        self.api_type.is_some() && self.visibility != Some(ProviderVisibility::Hidden)
+    }
+}
+
 impl ModelSelectionView {
     pub(crate) fn model(&self, provider: &str, model: &str) -> Option<&ModelMetadata> {
         self.providers
             .iter()
-            .find(|item| {
-                item.provider_id == provider
-                    && item.api_type.is_some()
-                    && item.visibility != Some(ProviderVisibility::Hidden)
-            })?
+            .find(|item| item.provider_id == provider && item.offered_to_subagents())?
             .models
             .iter()
             .find(|item| item.model_id == model)
@@ -316,9 +320,7 @@ pub(crate) fn model_choices(view: &ModelSelectionView, query: &str) -> Vec<Model
     let query = query.trim().to_lowercase();
     view.providers
         .iter()
-        .filter(|provider| {
-            provider.api_type.is_some() && provider.visibility != Some(ProviderVisibility::Hidden)
-        })
+        .filter(|provider| provider.offered_to_subagents())
         .filter_map(|provider| {
             let label = provider
                 .provider_name

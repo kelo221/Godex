@@ -22,6 +22,7 @@ import {
   RESUME_WORKFLOW_RUN_TOOL_NAME,
   SAVE_WORKFLOW_TOOL_NAME,
   SPEAK_TOOL_NAME,
+  ANTIGRAVITY_USAGE_TOOL_NAME,
   DIAGNOSTICS_TOOL_NAME,
   FIND_FILES_TOOL_NAME,
   SEARCH_CODE_TOOL_NAME,
@@ -82,6 +83,7 @@ import { saveWorkflowToolEntry } from "./save-workflow.js";
 import { listSavedWorkflowsToolEntry } from "./list-saved-workflows.js";
 import { listModelsToolEntry } from "./list-models.js";
 import { speakToolEntry } from "./speak.js";
+import { antigravityUsageToolEntry } from "./antigravity-usage.js";
 import { findFilesToolEntry, searchCodeToolEntry } from "./code-search.js";
 import { diagnosticsToolEntry } from "./diagnostics.js";
 import { compactToolEntry } from "./compact.js";
@@ -173,6 +175,8 @@ export const builtInTools: ToolEntry[] = [
   listModelsToolEntry,
   // GPUI 桌面语音：端口在场（Host 开启 voice 的主会话）才注册。
   speakToolEntry,
+  // agy 配额（GCode fork）：注入了 AntigravityUsagePort 的会话才注册。
+  antigravityUsageToolEntry,
   // GPUI fff 常驻索引搜索：注入了 CodeSearchPort 的会话才注册。
   findFilesToolEntry,
   searchCodeToolEntry,
@@ -236,6 +240,8 @@ interface RegisterBuiltInToolsOptions {
   includeOffPeak?: boolean;
   /** Speak（GPUI 桌面语音）；注入了 VoicePort 的主会话才注册。 */
   includeSpeak?: boolean;
+  /** AntigravityUsage（agy 配额）；注入了 AntigravityUsagePort 的会话才注册。 */
+  includeAntigravityUsage?: boolean;
   /** FindFiles/SearchCode（GPUI fff 索引）；注入了 CodeSearchPort 的会话才注册。 */
   includeCodeSearch?: boolean;
   /** Diagnostics（GPUI 语言服务器诊断）；注入了 DiagnosticsPort 的会话才注册。 */
@@ -353,6 +359,12 @@ export function registerBuiltInTools(
       continue;
     }
     if (entry.metadata.name === SPEAK_TOOL_NAME && options.includeSpeak !== true) {
+      continue;
+    }
+    if (
+      entry.metadata.name === ANTIGRAVITY_USAGE_TOOL_NAME &&
+      options.includeAntigravityUsage !== true
+    ) {
       continue;
     }
     if (

@@ -82,6 +82,7 @@ import type {
   AutomationPort,
   OffPeakPort,
   VoicePort,
+  AntigravityUsagePort,
   CodeSearchPort,
   DiagnosticsPort,
   WorktreeIsolationPort,
@@ -270,6 +271,11 @@ export interface AgentRuntimeConfig {
    */
   subagentContext?: {
     agentPrompt: string;
+    /**
+     * 子 agent profile 的提示词正文（不含 persistent memory）；agy 子会话靠它拿到角色说明，
+     * 因为 agy 不接收 GCode 的 system 消息。
+     */
+    profilePrompt?: string;
     /** 本次运行收到的 brief；compact 后的续接提醒逐字复述它。 */
     taskBrief?: string;
     userInstructions?: ResolvedUserInstructions;
@@ -458,6 +464,8 @@ export interface AgentRuntimeDeps {
   automationPort?: AutomationPort;
   offPeakPort?: OffPeakPort;
   voicePort?: VoicePort;
+  /** agy 配额（GCode fork）；在场即注册 AntigravityUsage，Agent launch 前检查。 */
+  antigravityUsagePort?: AntigravityUsagePort;
   codeSearchPort?: CodeSearchPort;
   diagnosticsPort?: DiagnosticsPort;
   /** 本地 git 工作区才注入；缺席时 `isolation: "worktree"` 明确报错。 */

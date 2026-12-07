@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 const METHOD_NOT_FOUND: i64 = -32601;
 
 impl AppState {
-    fn provider_settings_target(&self) -> Option<(String, Value)> {
+    pub(crate) fn provider_settings_target(&self) -> Option<(String, Value)> {
         let key = self.active_ws_key()?;
         let ws = self.ws(&key).filter(|ws| ws.started)?;
         let workspace = json!({ "workspacePath": ws.path, "workspaceKey": ws.key });
@@ -222,6 +222,9 @@ impl AppState {
                 };
                 self.provider_settings.resolved = Some((tag, outcome));
             }
+            Request::Antigravity(request) => {
+                self.handle_antigravity_response(request, result, error, cx)
+            }
             Request::Read | Request::Mutate { .. } => {
                 let read = request == Request::Read;
                 let tag = match request {
@@ -275,7 +278,7 @@ impl AppState {
         if state
             .selected
             .as_deref()
-            .is_some_and(|id| view.provider(id).is_none())
+            .is_some_and(|id| id != super::antigravity::NAV_ID && view.provider(id).is_none())
         {
             state.selected = None;
         }

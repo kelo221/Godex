@@ -46,6 +46,21 @@ export function isBuiltInExploreAgentProfile(
   return profile.name === EXPLORE_AGENT_TYPE && profile.source === "built-in";
 }
 
+/** 插件 visual-judge 以 `<plugin>:visual-judge` 注册；用户自建同名 profile 也算。 */
+const NESTED_VISUAL_JUDGE_AGENT_NAME = "visual-judge";
+
+/**
+ * subagent 自己能派发的孙 agent：内置 Explore 与 visual-judge。两者都是只出结论的叶子
+ * 评审/搜索角色，在孙层没有 Agent 工具，深度仍固定两层。
+ */
+export function isNestedDispatchableAgentProfile(
+  profile: Pick<AgentProfile, "name" | "source">,
+): boolean {
+  if (isBuiltInExploreAgentProfile(profile)) return true;
+  const bareName = profile.name.slice(profile.name.lastIndexOf(":") + 1);
+  return bareName === NESTED_VISUAL_JUDGE_AGENT_NAME;
+}
+
 export function normalizeAgentProfiles(
   profiles: readonly AgentProfile[],
   options: {

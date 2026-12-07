@@ -85,6 +85,7 @@
       "name": "@zcode/adapters",
       "version": "0.1.0",
       "dependencies": {
+        "@agentclientprotocol/sdk": "^0.21.1",
         "@ai-sdk/anthropic": "3.0.81",
         "@ai-sdk/openai": "^3.0.58",
         "@ai-sdk/openai-compatible": "^2.0.58",

@@ -2275,6 +2275,34 @@ exceptions:
       - apps/zcode-cli/packages/core/src/secrets/secret-vault.ts
       - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/secrets-sync.ts
     reason: Fork feature (apps/zcode-gpui/SECRETS.md). The in-memory secrets vault (env for Bash/stdio MCP and value redaction) and its `secrets/sync` protocol handler live in their own files so the upstream call-runner, event append, create-app and MCP adapter files only gain small call sites and source syncs stay mergeable.
+  - id: fork-antigravity-acp-cli
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/adapters/src/acp/acp-agent-connection.ts
+      - apps/zcode-cli/packages/adapters/src/acp/index.ts
+      - apps/zcode-cli/packages/adapters/src/acp/antigravity-profile.ts
+      - apps/zcode-cli/packages/bootstrap/src/antigravity/antigravity-accounts.ts
+      - apps/zcode-cli/packages/bootstrap/src/zcode-protocol/antigravity.ts
+      - apps/zcode-cli/packages/adapters/src/acp/agent-turn.ts
+      - apps/zcode-cli/packages/adapters/src/acp/antigravity-agent-host.ts
+      - apps/zcode-cli/packages/adapters/src/acp/antigravity-model-executor.ts
+      - apps/zcode-cli/packages/bootstrap/src/antigravity/antigravity-runtime.ts
+      - apps/zcode-cli/packages/core/src/runtime/helpers/agent-session-context.ts
+    reason: Fork feature (docs/plans/2026-11-16-antigravity-acp-accounts-plan.md). The ACP agent subprocess client (Antigravity `agy acp`), its turn host/model executor, the process-level Antigravity runtime and the core helper that hands the agent session context (cwd, read-only, permission broker) to an agent-backed model have no upstream counterpart; keeping them in their own files means upstream source syncs only touch small call sites, and adopting the whole CLI packages is outside this fork change.
+  - id: fork-antigravity-usage-cli
+    rule: unmanaged-new-file
+    paths:
+      - apps/zcode-cli/packages/contracts/src/interfaces/antigravity-usage.port.ts
+      - apps/zcode-cli/packages/contracts/src/tools/antigravity-usage.ts
+      - apps/zcode-cli/packages/core/src/tool/handlers/antigravity-usage.ts
+      - apps/zcode-cli/packages/bootstrap/src/antigravity/antigravity-usage.ts
+    reason: Fork feature (apps/zcode-cli/docs/design/v2/tool/22-antigravity-usage.md). The Antigravity quota port, the deferred AntigravityUsage tool and the bootstrap reader of the official `agy usage --json` live in their own files (the Speak tool pattern); upstream files only gain the port pass-through, one registry filter and one quota check in the subagent runner's launch.
+  - id: fork-antigravity-provider-shared
+    rule: unmanaged-new-file
+    paths:
+      - packages/provider/src/antigravity-provider.ts
+      - packages/provider-node/src/antigravity-catalog-file-source.ts
+    reason: Fork feature (docs/plans/2026-11-16-antigravity-acp-accounts-plan.md §4). The CLI process and the services host each own a ProviderRegistry; the Antigravity catalog → Provider builder lives in @zcode/provider so both publish the same provider, and the services host reads the CLI-written accounts.json/catalog.json through a read-only file source in @zcode/provider-node (the CLI stays the only writer). Without it the Subagents model picker (model-selection.getView) never listed Antigravity models. Adopting the whole provider packages is outside this fork change.
   - id: fork-prompt-cache-mode-cli
     rule: unmanaged-new-file
     paths:
@@ -2297,6 +2325,7 @@ exceptions:
       - apps/zcode-cli/packages/contracts/src/tools/codemode.ts
       - apps/zcode-cli/packages/core/src/agent/codemode-store-hydrator.ts
       - apps/zcode-cli/packages/core/src/tool/codemode/catalog.ts
+      - apps/zcode-cli/packages/core/src/tool/codemode/ledger.ts
       - apps/zcode-cli/packages/core/src/tool/codemode/sandbox.ts
       - apps/zcode-cli/packages/core/src/tool/executor/nested-tools.ts
       - apps/zcode-cli/packages/core/src/tool/handlers/codemode.ts

@@ -1,4 +1,6 @@
+import { homedir } from "node:os";
 import { join } from "node:path";
+import { AntigravityRuntime } from "./antigravity/antigravity-runtime.js";
 import { createNodePluginAdapter } from "@zcode/adapters/plugins";
 import { createOfficialPluginPreparation } from "./app/bundled-plugins.js";
 import { resolveZCodePlugins } from "./plugins.js";
@@ -159,6 +161,7 @@ export async function runZCodeProtocolAgent(
   let providerRegistryRuntime:
     | Awaited<ReturnType<typeof startProcessProviderRegistryRuntime>>
     | undefined;
+  let antigravityRuntime: AntigravityRuntime | undefined;
   try {
     // 数据库准备先于账号、Registry 和遥测，不把远端材料等待混进迁移门禁。
     const configResult = createConfig({ env: options.env });
@@ -201,12 +204,30 @@ export async function runZCodeProtocolAgent(
     );
     const runtimeEnv = options.env ?? process.env;
     options.lifecycle?.signal.throwIfAborted();
+    // Antigravity 模型目录是 Registry 的外部来源，必须先于 Registry 构造（只读文件，不启动 agy）。
+    const antigravity = (antigravityRuntime = new AntigravityRuntime({
+      root: join(
+        runtimeEnv.ZCODE_DATA_BASE_DIR?.trim() || homedir(),
+        ".zcode",
+        "v2",
+        "antigravity",
+      ),
+      env: runtimeEnv,
+      credentials: createSharedZCodeCredentialStore({ env: { ...runtimeEnv } }),
+      clientInfo: { name: "GCode", version: options.version ?? "0.0.0" },
+      logger,
+    }));
     providerRegistryRuntime = await acquireProtocolStartupResource({
       signal: options.lifecycle?.signal,
       logger,
-      create: () => startProcessProviderRegistryRuntime(runtimeEnv),
+      create: () =>
+        startProcessProviderRegistryRuntime(runtimeEnv, {
+          externalSource: antigravity.providerSource,
+        }),
       disposeLate: (runtime) => runtime.dispose(),
     });
+    // 已登录但还没有模型目录时，后台读一次（只在缺目录时启动 agy）。
+    void antigravity.ensureCatalog();
     options.lifecycle?.signal.throwIfAborted();
     logger.info("Worker Provider Registry 已就绪", {
       accountRevision: providerRegistryRuntime.snapshot.sourceRevisions.account,
@@ -369,6 +390,8 @@ export async function runZCodeProtocolAgent(
             activeProviderRegistryRuntime.runtime.registryService,
             activeProviderRegistryRuntime.configuredDefaultModelSelection,
           ),
+          agentModels: antigravity,
+          antigravityUsagePort: antigravity.usage,
           // 只读同进程已应用快照；不为子任务另发 Host RPC，也不在 ModelFactory 偷换模型。
           resolveEffectiveModelSelection: (selection) => {
             const view = modelSelectionFacade.getView(undefined, undefined, { selection });
@@ -418,6 +441,7 @@ export async function runZCodeProtocolAgent(
         await activeProviderRegistryRuntime.runtime.registryService.refresh(reason);
       },
       providerSettings,
+      antigravity,
       version: options.version,
     }));
     officialMcpAuthContext = server.officialMcpAuthRequestContext;
@@ -509,6 +533,8 @@ export async function runZCodeProtocolAgent(
       sessionStore,
       providerRegistryRuntime,
     });
+    // 回收常驻的 agy 进程（回合宿主与登录流程）。
+    await antigravityRuntime?.dispose().catch(() => undefined);
     logger.info("ZCode Protocol agent shutdown completed", {
       ...traceContextToLogContext(traceContext),
       event: "zcode_protocol.shutdown.completed",

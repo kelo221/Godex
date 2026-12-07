@@ -40,6 +40,8 @@ import type { ConversationV4Gateway } from "../zcode-protocol-v4/v4-gateway.js";
 import type { SessionResidentPool, SessionResidentPoolOptions } from "./session-resident-pool.js";
 import type { CodeSearchManager } from "./code-search-manager.js";
 import type { DiagnosticsManager } from "./diagnostics-manager.js";
+import type { AntigravityAccountService } from "../antigravity/antigravity-accounts.js";
+import type { AntigravityRuntime } from "../antigravity/antigravity-runtime.js";
 import type { DynamicWorkflowMode } from "@zcode/shared";
 
 export interface ParamsSchema<T> {
@@ -79,6 +81,8 @@ export interface ZCodeProtocolAgentDependencies {
   refreshProviderRegistry?: (reason: string) => Promise<void>;
   /** GPUI Provider 设置页的读写入口；与 Desktop Services 使用同一 Facade 与写入端口。 */
   providerSettings?: ProviderSettingsFacade;
+  /** 进程级 Antigravity 运行时（账号 + 回合宿主 + 模型目录）；由入口构造并负责释放。 */
+  antigravity?: AntigravityRuntime;
 }
 
 export type ZCodeProtocolAgentResolvedDependencies = ZCodeProtocolAgentDependencies & {
@@ -198,6 +202,8 @@ export interface ZCodeProtocolAgentServerContext {
   codeSearch?: CodeSearchManager;
   /** GPUI 语言服务器进程池；首个启用诊断的会话创建时惰性构造。 */
   diagnostics?: DiagnosticsManager;
+  /** GPUI Antigravity 账号（antigravity/*）；有进程级运行时就用它的，否则首个请求时惰性构造。 */
+  antigravity?: AntigravityAccountService;
   /** 仅覆盖异步创建窗口，结束即释放；输入命令仍由 CommandInbox 排队。 */
   sessionCreationIds?: Set<string>;
   notify(notification: ZCodeProtocolNotification): void;

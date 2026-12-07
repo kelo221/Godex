@@ -5,6 +5,7 @@
 use serde_json::Value;
 use std::collections::HashMap;
 
+pub(crate) mod antigravity;
 pub(crate) mod model_draft;
 mod model_draft_commit;
 pub(crate) mod requests;
@@ -35,6 +36,8 @@ pub(crate) enum Request {
     /// `provider/refreshRegistry` on a workspace agent that did not perform the
     /// mutation; its catalog is re-probed once the registry re-read the file.
     RefreshRegistry,
+    /// Antigravity accounts pane (antigravity/requests.rs).
+    Antigravity(antigravity::Request),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -65,9 +68,15 @@ pub(crate) struct ProviderSettingsState {
     pub adding: bool,
     pub confirm_delete: Option<String>,
     pub tests: HashMap<(String, String), TestStatus>,
+    pub antigravity: antigravity::AntigravityState,
 }
 
 impl ProviderSettingsState {
+    /// The Antigravity row is selected instead of a provider.
+    pub(crate) fn antigravity_selected(&self) -> bool {
+        self.selected.as_deref() == Some(antigravity::NAV_ID)
+    }
+
     /// The selected provider, falling back to the first listed one.
     pub(crate) fn selected_provider(&self) -> Option<&Provider> {
         let view = self.view.as_ref()?;

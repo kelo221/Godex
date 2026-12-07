@@ -78,6 +78,8 @@ pub struct RootView {
     pub(crate) conversation_column: f32,
     /// Phone layout page (REMOTE_CONTROL.md "Phone layout"); ignored when wide.
     pub(crate) mobile_page: crate::app::mobile_shell::MobilePage,
+    /// Composer dictation through Hex (DICTATION.md); UI-only.
+    pub(crate) dictation: crate::dictation::DictationUi,
 }
 
 impl RootView {
@@ -105,6 +107,7 @@ impl RootView {
             autocomplete_pick: Default::default(),
             conversation_column: 672.,
             mobile_page: Default::default(),
+            dictation: Default::default(),
             list_state,
             row_index: Vec::new(),
             last_bounds: (0, 0),

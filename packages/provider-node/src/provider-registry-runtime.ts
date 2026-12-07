@@ -3,6 +3,7 @@ import {
   MutableAccountProviderConfigSource,
   createFailClosedAccountProviderConfigSnapshot,
   type AccountProviderConfigSnapshot,
+  type ExternalProviderSnapshot,
   type ProviderSource,
 } from "@zcode/provider";
 import {
@@ -15,6 +16,8 @@ export interface NodeProviderRegistryRuntimeOptions extends NodeProviderConfigRu
   readonly createAccountSource?: (
     configService: NodeProviderConfigRuntime["configService"],
   ) => ProviderSource<AccountProviderConfigSnapshot>;
+  /** 运行时服务直接给出的 Provider（Antigravity）；见 ProviderRegistryServiceDependencies。 */
+  readonly externalSource?: ProviderSource<ExternalProviderSnapshot>;
 }
 
 /** 一个 Node.js 进程内共享的 Config + Registry 生命周期。 */
@@ -35,6 +38,7 @@ export class NodeProviderRegistryRuntime {
     this.registryService = new ProviderRegistryService({
       configSource: this.configService,
       accountSource: this.#accountSource,
+      ...(options.externalSource ? { externalSource: options.externalSource } : {}),
     });
   }
 

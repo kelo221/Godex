@@ -134,3 +134,94 @@ sequenceDiagram
 
 An agent built before these methods answers `-32601`; the page then shows the
 read-only catalog it had before.
+
+## Antigravity accounts (2026-11-17)
+
+Plan: `docs/plans/2026-11-16-antigravity-acp-accounts-plan.md` (§0 lists the
+agy 1.5.9 constraints). This section covers only the account management UI;
+models come in a later phase.
+
+Compliance (Antigravity Additional Terms, checked 2026-11-20): GCode never
+reads, copies or swaps agy's Google login, never calls Google with it (so there
+is no quota display), and never switches accounts on its own. Google sign-in and
+sign-out go only through agy's own ACP `authenticate` / `logout`.
+
+Product rules:
+
+- The Models page nav gets a third group, **Agents**, with one row
+  **Antigravity** (reserved selection id `gcode:antigravity`, never a provider
+  id). Its dot is green when at least one account is signed in, amber when
+  accounts exist but none is signed in or the CLI is missing, grey when there
+  are no accounts.
+- The detail pane shows: the CLI line (`agy <version>`, "not installed", or
+  the unsupported message), a note that GCode uses one account at a time and
+  never switches on its own (another Google account = sign out and sign in again
+  through agy), the account list, and **Add account**.
+- One account is **in use** (`activeAccountId`): the one the user picked, or
+  the first account. Every Antigravity session uses it.
+- Antigravity models can also run subagents and workflow steps (updated
+  Antigravity terms allow calling agy as a subagent, plan §1 rule 5), so
+  Settings › Subagents offers them like any other model. A subagent whose tools
+  include no file-writing tool runs agy read-only (sandboxed, plan §1 rule 7).
+- Each account row shows its label, method, status (Signed in / Signed out /
+  Signing in… / Error), "In use" on the active account, and the agent's
+  message. Its buttons are **Use** (other accounts only; sends
+  `setActiveAccount`), **Sign in** (when not signed in), **Edit**, **Sign out**
+  (when signed in), **Remove**, and move up / move down.
+- The add/edit form has these fields: label, method (Google account; Gemini
+  Enterprise; Gemini API key; Agent Platform), GCP project and location
+  (Enterprise and Agent Platform only), and API key (Gemini API key and Agent
+  Platform only, masked).
+  - The key is write-only. On edit, a blank key keeps the stored one. The
+    agent never returns a key.
+  - The two Google methods are disabled in the method select while another
+    account already uses the Google login: agy shares one Google login per
+    computer.
+- Sign in works as follows:
+  - **Key accounts:** sign-in only validates the stored key, project and
+    location.
+  - **Google accounts:**
+    - agy prints a link and opens the browser itself.
+    - The pane shows the link with **Open** and **Copy**, a
+      "callback URL" input with **Finish** (for when the browser runs on
+      another device and the final `http://127.0.0.1:…` page fails to load),
+      and **Cancel**.
+    - The panel closes when a view shows the account is no longer signing in.
+- Sign out and Remove ask for inline confirmation.
+  - **Google sign-out** warns: "This signs agy out on this computer,
+    including the agy you use in a terminal."
+  - **Key sign-out** says the stored key will be deleted.
+  - **Remove** of a Google account says the agy login itself stays.
+
+Ownership: the agent's `AntigravityAccountService` owns `accounts.json` and
+keys. GPUI caches the last `view`, and every response or `antigravity/changed`
+notification replaces it.
+
+- Mutations, sign-in and sign-out are sent one at a time; controls are
+  disabled while one is in flight.
+- The open form, the confirmation and the sign-in panel are GPUI-local UI
+  state.
+- `-32601` on `antigravity/read` means the backend predates the feature; the
+  pane then says so instead of showing a list.
+
+```mermaid
+sequenceDiagram
+  participant UI as GPUI Antigravity pane
+  participant A as Agent (active workspace)
+  participant G as agy acp (per account)
+  UI->>A: antigravity/signIn/start { accountId }
+  A->>G: spawn + authenticate
+  G-->>A: stdout "Open the following link…"
+  A-->>UI: { flowId, authorizationUrl }
+  Note over UI: link panel (Open / Copy / paste callback)
+  opt browser on another device
+    UI->>A: antigravity/signIn/complete { flowId, callbackUrl }
+    A->>G: GET loopback callback
+  end
+  G-->>A: authenticate resolves
+  A-->>UI: antigravity/changed { view } (status signed-in)
+```
+
+Each workspace agent runs its own service over the same `accounts.json`.
+Only the agent that made a change sends `antigravity/changed`, so a pane
+re-reads when it is opened. Phone remote control does not reach these methods.

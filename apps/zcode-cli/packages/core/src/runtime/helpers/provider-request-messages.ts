@@ -198,20 +198,25 @@ function identityMergeResult(messages: ModelInputMessage[]): MessageMergeResult 
 // 思考后流失败、只回了思考和空白。
 // 修复原因：删除原在 adapter 的请求归一化里，晚于这里的 MCS 落点。MCS system 按「后面是 assistant」
 // 放在这条回复前面，回复随后被删，请求变成 system 直接接 user，provider 返回 400，之后会话的每个请求都失败。
-// 现在删除只在这里做，并且是投影的第一步。字符串和空数组不删：完全没有输出的回复存成空字符串，带 usage，
-// 留作估算锚点；空数组的 every 恒为真，单独排除（见 docs/design/v2/model/assistant-block-order.md「没有可见内容的回复」）。
+// 现在删除只在这里做，并且是投影的第一步。估算与 microcompact 不传开关，空回复仍留作估算锚点
+// （见 docs/design/v2/model/assistant-block-order.md「没有可见内容的回复」）。
+// 修复原因：原先保留空字符串和空数组，但 Anthropic 不接受空 assistant，adapter 投影边界仍会删掉它们
+// （Speak-only 步骤后模型回 text="" 即存成 ""）。MCS system 落在这条回复前面，删除后 system 直接接 user，
+// provider 返回 400 "role 'system' must precede an 'assistant' message"，会话之后每个请求都失败。
 function isReasoningOnlyOrBlankAssistant(entry: RuntimeMessageEntry): boolean {
   if (isRuntimeAttachmentEntry(entry)) return false;
   const { role, content, toolCalls } = entry.message;
   if (role !== "assistant" || (toolCalls?.length ?? 0) > 0) return false;
-  if (typeof content === "string" || content.length === 0) return false;
+  if (typeof content === "string") return isBlankAssistantText(content);
   return content.every(
     (block) =>
-      block.type === "reasoning" ||
-      (block.type === "text" &&
-        (block.text.trim().length === 0 ||
-          block.text.trim() === EMPTY_ASSISTANT_CONTENT_PLACEHOLDER)),
+      block.type === "reasoning" || (block.type === "text" && isBlankAssistantText(block.text)),
   );
+}
+
+function isBlankAssistantText(text: string): boolean {
+  const trimmed = text.trim();
+  return trimmed.length === 0 || trimmed === EMPTY_ASSISTANT_CONTENT_PLACEHOLDER;
 }
 
 interface AttachmentReorderResult {

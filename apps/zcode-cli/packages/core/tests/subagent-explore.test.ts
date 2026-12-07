@@ -2200,137 +2200,158 @@ describe("Explore subagent", () => {
     expect(childToolNames).not.toContain("ListAgents");
   });
 
-  it("lets a non-Explore subagent run a foreground Explore that cannot dispatch further", async () => {
-    const sessionId = createSessionId("runtime-nested-explore");
-    const eventStore = createTestSessionEventStore();
-    const parentRequests: any[] = [];
-    const childRequests: any[] = [];
-    const grandchildRequests: any[] = [];
-    const liveEvents: any[] = [];
+  it.each(["Explore", "documents:visual-judge"])(
+    "lets a non-Explore subagent run a foreground %s that cannot dispatch further",
+    async (nestedAgentType) => {
+      const sessionId = createSessionId("runtime-nested-explore");
+      const eventStore = createTestSessionEventStore();
+      const parentRequests: any[] = [];
+      const childRequests: any[] = [];
+      const grandchildRequests: any[] = [];
+      const liveEvents: any[] = [];
 
-    const runtime = createTestAgentRuntime(
-      sessionId,
-      {
-        mode: "build",
-        workingDirectory: "/workspace/project",
-        subagents: {
-          profiles: [
-            {
-              name: "wildcard-reviewer",
-              description: "Use every safe inherited tool.",
-              source: "project",
-              systemPrompt: "Review with inherited tools.",
-              tools: ["*"],
-            },
-          ],
-        },
-      },
-      {
-        eventStore,
-        modelFactory: createTestModelFactory({
-          async generateText(request: any) {
-            const toolNames: string[] = (request.tools ?? []).map((tool: any) => tool.name);
-            const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
-            if (isParentToolSet(toolNames)) {
-              parentRequests.push(request);
-              return parentRequests.length === 1
-                ? {
-                    finishReason: "tool-calls",
-                    providerMetadata: undefined,
-                    text: "",
-                    toolCalls: [
-                      {
-                        id: "call_parent_agent",
-                        name: "Agent",
-                        input: {
-                          description: "review",
-                          prompt: "Review and explore.",
-                          subagent_type: "wildcard-reviewer",
-                        },
-                      },
-                    ],
-                    usage,
-                  }
-                : { finishReason: "stop", providerMetadata: undefined, text: "parent done", usage };
-            }
-            if (toolNames.includes("Agent")) {
-              childRequests.push(request);
-              return childRequests.length === 1
-                ? {
-                    finishReason: "tool-calls",
-                    providerMetadata: undefined,
-                    text: "",
-                    toolCalls: [
-                      {
-                        id: "call_child_agent",
-                        name: "Agent",
-                        input: {
-                          description: "explore",
-                          prompt: "Find the file.",
-                          subagent_type: "Explore",
-                          run_in_background: true,
-                        },
-                      },
-                    ],
-                    usage,
-                  }
-                : { finishReason: "stop", providerMetadata: undefined, text: "child done", usage };
-            }
-            grandchildRequests.push(request);
-            return grandchildRequests.length === 1
-              ? {
-                  finishReason: "tool-calls",
-                  providerMetadata: undefined,
-                  text: "",
-                  toolCalls: [
-                    {
-                      id: "call_grandchild_read",
-                      name: "Read",
-                      input: { file_path: "/workspace/project/missing.txt" },
-                    },
-                  ],
-                  usage,
-                }
-              : {
-                  finishReason: "stop",
-                  providerMetadata: undefined,
-                  text: "grandchild found it",
-                  usage,
-                };
+      const runtime = createTestAgentRuntime(
+        sessionId,
+        {
+          mode: "build",
+          workingDirectory: "/workspace/project",
+          subagents: {
+            profiles: [
+              {
+                name: "wildcard-reviewer",
+                description: "Use every safe inherited tool.",
+                source: "project",
+                systemPrompt: "Review with inherited tools.",
+                tools: ["*"],
+              },
+              {
+                name: "documents:visual-judge",
+                description: "Judge rendered pages.",
+                source: "user",
+                systemPrompt: "Judge pages.",
+                tools: ["Read", "Bash"],
+              },
+            ],
           },
-        } as never),
-      },
-    );
+        },
+        {
+          eventStore,
+          modelFactory: createTestModelFactory({
+            async generateText(request: any) {
+              const toolNames: string[] = (request.tools ?? []).map((tool: any) => tool.name);
+              const usage = { inputTokens: 1, outputTokens: 1, totalTokens: 2 };
+              if (isParentToolSet(toolNames)) {
+                parentRequests.push(request);
+                return parentRequests.length === 1
+                  ? {
+                      finishReason: "tool-calls",
+                      providerMetadata: undefined,
+                      text: "",
+                      toolCalls: [
+                        {
+                          id: "call_parent_agent",
+                          name: "Agent",
+                          input: {
+                            description: "review",
+                            prompt: "Review and explore.",
+                            subagent_type: "wildcard-reviewer",
+                          },
+                        },
+                      ],
+                      usage,
+                    }
+                  : {
+                      finishReason: "stop",
+                      providerMetadata: undefined,
+                      text: "parent done",
+                      usage,
+                    };
+              }
+              if (toolNames.includes("Agent")) {
+                childRequests.push(request);
+                return childRequests.length === 1
+                  ? {
+                      finishReason: "tool-calls",
+                      providerMetadata: undefined,
+                      text: "",
+                      toolCalls: [
+                        {
+                          id: "call_child_agent",
+                          name: "Agent",
+                          input: {
+                            description: "explore",
+                            prompt: "Find the file.",
+                            subagent_type: nestedAgentType,
+                            run_in_background: true,
+                          },
+                        },
+                      ],
+                      usage,
+                    }
+                  : {
+                      finishReason: "stop",
+                      providerMetadata: undefined,
+                      text: "child done",
+                      usage,
+                    };
+              }
+              grandchildRequests.push(request);
+              return grandchildRequests.length === 1
+                ? {
+                    finishReason: "tool-calls",
+                    providerMetadata: undefined,
+                    text: "",
+                    toolCalls: [
+                      {
+                        id: "call_grandchild_read",
+                        name: "Read",
+                        input: { file_path: "/workspace/project/missing.txt" },
+                      },
+                    ],
+                    usage,
+                  }
+                : {
+                    finishReason: "stop",
+                    providerMetadata: undefined,
+                    text: "grandchild found it",
+                    usage,
+                  };
+            },
+          } as never),
+        },
+      );
 
-    const unsubscribe = runtime.subscribeEvents({
-      onSessionEvent: (event) => {
-        liveEvents.push(event);
-      },
-    });
-    let result;
-    try {
-      result = await runtime.executeTurn("Review with a nested explorer");
-    } finally {
-      unsubscribe();
-    }
+      const unsubscribe = runtime.subscribeEvents({
+        onSessionEvent: (event) => {
+          liveEvents.push(event);
+        },
+      });
+      let result;
+      try {
+        result = await runtime.executeTurn("Review with a nested explorer");
+      } finally {
+        unsubscribe();
+      }
 
-    expect(result.response).toBe("parent done");
-    expect(grandchildRequests.length).toBe(2);
-    const grandchildTools = grandchildRequests[0].tools.map((tool: any) => tool.name);
-    expect(grandchildTools).not.toContain("Agent");
-    // run_in_background 被忽略：child 的第二次请求已拿到孙 agent 的最终答复。
-    const childFollowUp = JSON.stringify(childRequests[1].messages);
-    expect(childFollowUp).toContain("grandchild found it");
-    // child 只能看到内置 Explore。
-    const childListing = JSON.stringify(childRequests[0].messages);
-    expect(childListing).toContain("- Explore");
-    expect(childListing).not.toContain("- wildcard-reviewer");
-    // 孙 agent 的工具活动不进主会话 timeline。
-    const parentReadEvents = liveEvents.filter(
-      (event) => event.sessionId === sessionId && event.payload?.toolName === "Read",
-    );
-    expect(parentReadEvents).toHaveLength(0);
-  });
+      expect(result.response).toBe("parent done");
+      expect(grandchildRequests.length).toBe(2);
+      const grandchildTools = grandchildRequests[0].tools.map((tool: any) => tool.name);
+      expect(grandchildTools).not.toContain("Agent");
+      // run_in_background 被忽略：child 的第二次请求已拿到孙 agent 的最终答复。
+      const childFollowUp = JSON.stringify(childRequests[1].messages);
+      expect(childFollowUp).toContain("grandchild found it");
+      // child 只能看到内置 Explore 与 visual-judge。
+      const childListing = JSON.stringify(childRequests[0].messages);
+      expect(childListing).toContain("- Explore");
+      expect(childListing).toContain("- documents:visual-judge");
+      expect(childListing).not.toContain("- wildcard-reviewer");
+      // 孙 agent 的工具活动不进主会话 timeline。
+      const parentReadEvents = liveEvents.filter(
+        (event) => event.sessionId === sessionId && event.payload?.toolName === "Read",
+      );
+      expect(parentReadEvents).toHaveLength(0);
+    },
+  );
 
   it("removes plan-mode tools from explicit custom subagent tool lists", async () => {
     const sessionId = createSessionId("runtime-explicit-custom-subagent-no-plan-tools");

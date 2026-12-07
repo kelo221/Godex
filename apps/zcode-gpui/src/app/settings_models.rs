@@ -50,6 +50,7 @@ impl RootView {
         let unavailable = state.unavailable;
         let error = state.error.clone();
         let adding = state.adding;
+        let antigravity = !adding && state.antigravity_selected();
         let selected = state.selected_provider().cloned();
 
         let refresh = IconButton::new("provider-refresh", IconName::RefreshCw)
@@ -128,7 +129,9 @@ impl RootView {
         };
         self.sync_provider_form(selected.as_ref(), view.revision, window, cx);
         self.sync_auto_compact_inputs(selected.as_ref(), window, cx);
-        let detail = if adding {
+        let detail = if antigravity {
+            self.render_antigravity_pane(window, cx)
+        } else if adding {
             self.render_provider_add(&view, busy, cx)
         } else if let Some(provider) = selected.as_ref() {
             // 缓存生命周期按 Provider 存；只有 Anthropic Messages 格式会发送 cache marker。
@@ -147,7 +150,11 @@ impl RootView {
                 .child(label("No providers configured yet.", "尚未配置提供商。"))
                 .into_any_element()
         };
-        let selected_id = (!adding).then(|| selected.map(|p| p.id)).flatten();
+        let selected_id = if antigravity {
+            Some(crate::provider_settings::antigravity::NAV_ID.to_owned())
+        } else {
+            (!adding).then(|| selected.map(|p| p.id)).flatten()
+        };
         let card = div()
             .w_full()
             .min_h(px(CARD_MIN_HEIGHT))
@@ -200,7 +207,9 @@ impl RootView {
                 nav = nav.child(self.provider_nav_row(view, provider, active, busy, cx));
             }
         }
-        nav.into_any_element()
+        let active = selected == Some(crate::provider_settings::antigravity::NAV_ID);
+        nav.child(self.antigravity_nav(active, cx))
+            .into_any_element()
     }
 
     fn provider_nav_row(

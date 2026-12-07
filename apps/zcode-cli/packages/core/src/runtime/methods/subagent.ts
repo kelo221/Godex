@@ -35,6 +35,7 @@ import type { AgentRuntimeInternal } from "../internal.js";
 import { applyRuntimeExecutionState, onRuntimeExecutionStateChanged } from "../execution-state.js";
 import { cloneModelSelection } from "../model-selection.js";
 import { resolveSubagentSelection } from "../helpers/subagent-selection.js";
+import type { AgentProfile } from "../../subagent/profile.js";
 import type { AgentRuntimeDeps } from "../types.js";
 import { toMcpToolName } from "../../mcp/index.js";
 import { createBorrowedSubagentMcpAccess } from "../../subagent/borrowed-mcp-port.js";
@@ -48,7 +49,10 @@ import {
   isMirroredSubagentToolEvent,
   mirrorSubagentToolEvent,
 } from "../../subagent/tool-event-mirror.js";
-import { isBuiltInExploreAgentProfile } from "../../subagent/profile.js";
+import {
+  isBuiltInExploreAgentProfile,
+  isNestedDispatchableAgentProfile,
+} from "../../subagent/profile.js";
 import {
   buildSubagentChildDisallowRules,
   filterSubagentChildToolNames,
@@ -121,6 +125,26 @@ export function createDefaultSubagentPort(
       });
       return undefined;
     },
+    // GCode fork：Antigravity 模型的子代理在 launch 前查配额（docs/design/v2/tool/22-antigravity-usage.md）。
+    // 选择解析与 runExploreAgent 相同：profile → override → 无具体模型时继承父模型。
+    ...(deps.antigravityUsagePort
+      ? {
+          checkModelQuota: async (profile: AgentProfile, options?: SubagentRunOptions) => {
+            const { selection, hasConcreteModel } = resolveSubagentSelection({
+              profileSelection: profile.modelSelection,
+              parentSelection: this.getSessionModelSelection(),
+              overrideSelection: options?.modelOverride?.selection,
+              resolveSelection: deps.resolveEffectiveModelSelection,
+            });
+            const inherited =
+              !options?.modelOverride && !hasConcreteModel ? options?.model : undefined;
+            return deps.antigravityUsagePort!.check(
+              inherited ? modelSelectionFromActiveModel(inherited) : selection,
+              options?.signal ? { signal: options.signal } : {},
+            );
+          },
+        }
+      : {}),
     getAllowedTools: () => {
       return buildExploreAllowedTools({
         embeddedSearchEnabled: resolveSubagentEmbeddedSearchEnabled(),
@@ -387,6 +411,7 @@ export function createDefaultSubagentPort(
             currentDate: this.contextSourceSnapshot?.currentDate ?? this.config.currentDate,
             subagentContext: {
               agentPrompt: agentPrompt ?? "",
+              profilePrompt: baseAgentPrompt ?? "",
               taskBrief: request.prompt,
               ...(agentsMdInstructions ? { userInstructions: agentsMdInstructions } : {}),
             },
@@ -412,8 +437,8 @@ export function createDefaultSubagentPort(
             toolDisallowlist: this.config.toolDisallowlist,
             embeddedSearchBackend: this.config.embeddedSearchBackend,
             nativeSearchEnhancementsEnabled: this.config.nativeSearchEnhancementsEnabled,
-            // 非 Explore 的 subagent 可以派发前台 Explore（见 getAgentDefinitions 与 runner
-            // foregroundOnly）；Explore 自己不再派发，深度固定两层。
+            // 非 Explore 的 subagent 可以派发前台 Explore / visual-judge（见 getAgentDefinitions
+            // 与 runner foregroundOnly）；Explore 与孙 agent 不再派发，深度固定两层。
             subagents: {
               backgroundBashMaxMs: this.config.subagents?.backgroundBashMaxMs,
               enabled: !builtInExplore && this.config.taskType !== "subagent_child",
@@ -465,6 +490,7 @@ export function createDefaultSubagentPort(
             fileSystemPort: deps.fileSystemPort,
             codeSearchPort: childCodeSearchPort,
             diagnosticsPort: childDiagnosticsPort,
+            antigravityUsagePort: deps.antigravityUsagePort,
             // Explore 子运行时会暴露 WebFetch，但之前没有继承主 runtime 的
             // HTTP client port，导致工具在真正发请求前抛出配置错误，而不是网络请求失败。
             httpClientPort: deps.httpClientPort,
@@ -473,10 +499,11 @@ export function createDefaultSubagentPort(
             memoryRoot: persistentMemory?.rootDir,
             mcpPort: childMcpAccess.port,
             skillPort: childSkillPort,
-            // 子 runtime 的 Agent 列表与 launch 解析都只看到内置 Explore（只读、不再派发）。
+            // 子 runtime 的 Agent 列表与 launch 解析只看到内置 Explore 与 visual-judge
+            // （叶子角色、不再派发）。
             getAgentDefinitions: () => ({
               activeAgents: this.getAgentDefinitions().activeAgents.filter(
-                isBuiltInExploreAgentProfile,
+                isNestedDispatchableAgentProfile,
               ),
             }),
             artifactStore: deps.artifactStore,
@@ -781,7 +808,7 @@ function resolveSubagentToolAllowlist(
         .map((tool) => tool.name),
       ...parentAllowedMcpToolNames,
     ];
-    // 非 Explore child 保留 Agent（只能派发前台 Explore）；Explore 与孙 agent 不再派发。
+    // 非 Explore child 保留 Agent（只能派发前台 Explore / visual-judge）；Explore 与孙 agent 不再派发。
     const mayDispatch =
       !isBuiltInExploreAgentProfile(request.profile) && this.config.taskType !== "subagent_child";
     return appendCoordinatorResponseTool(

@@ -138,6 +138,14 @@ import {
 import { updateModelIoPreferences } from "./model-io-preferences.js";
 import { readSystemPrompt, updateSystemPrompt } from "./system-prompt-override.js";
 import { syncSecrets } from "./secrets-sync.js";
+import {
+  cancelAntigravitySignIn,
+  completeAntigravitySignIn,
+  mutateAntigravity,
+  readAntigravity,
+  signOutAntigravity,
+  startAntigravitySignIn,
+} from "./antigravity.js";
 import { updateOffPeakToolPolicy } from "./off-peak-tool-policy.js";
 import { updateDynamicWorkflowPolicy } from "./dynamic-workflow-policy.js";
 import { grantWorkspaceHookTrustForProtocol } from "./workspace-hook-trust.js";
@@ -510,6 +518,7 @@ export class ZCodeProtocolAgentServer {
     this.shutdownPromise = shutdown.promise;
     this.context.codeSearch?.close();
     void this.context.diagnostics?.close();
+    void this.context.antigravity?.dispose();
     const closingResources = this.runtimeResources.close();
     const closingSessions: Promise<void>[] = [];
     const error = new Error("ZCode Protocol runtime stopping");
@@ -897,6 +906,18 @@ export class ZCodeProtocolAgentServer {
         return await updateSystemPrompt(this.context, request.params);
       case zcodeProtocolMethods.secretsSync:
         return await syncSecrets(this.context, request.params);
+      case zcodeProtocolMethods.antigravityRead:
+        return await readAntigravity(this.context, request.params);
+      case zcodeProtocolMethods.antigravityMutate:
+        return await mutateAntigravity(this.context, request.params);
+      case zcodeProtocolMethods.antigravitySignInStart:
+        return await startAntigravitySignIn(this.context, request.params);
+      case zcodeProtocolMethods.antigravitySignInComplete:
+        return await completeAntigravitySignIn(this.context, request.params);
+      case zcodeProtocolMethods.antigravitySignInCancel:
+        return await cancelAntigravitySignIn(this.context, request.params);
+      case zcodeProtocolMethods.antigravitySignOut:
+        return await signOutAntigravity(this.context, request.params);
       case zcodeProtocolMethods.workspaceUpdateOffPeakToolPolicy:
         return await updateOffPeakToolPolicy(this.context, request.params);
       case zcodeProtocolMethods.workspaceUpdateDynamicWorkflowPolicy:

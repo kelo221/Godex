@@ -13,6 +13,7 @@ import {
 } from "./resolver.js";
 import type {
   AccountProviderConfigSnapshot,
+  ExternalProviderSnapshot,
   ProviderConfigSnapshot,
   ProviderSource,
 } from "./sources.js";
@@ -21,6 +22,7 @@ export interface ProviderRegistryServiceSnapshot {
   readonly sourceRevisions: {
     readonly config: string;
     readonly account: string;
+    readonly external?: string;
   };
   readonly config: ProviderConfigSnapshot;
   readonly account: AccountProviderConfigSnapshot;
@@ -41,6 +43,11 @@ export interface ProviderRegistryServiceRefreshErrorEvent {
 export interface ProviderRegistryServiceDependencies {
   readonly configSource: ProviderSource<ProviderConfigSnapshot>;
   readonly accountSource: ProviderSource<AccountProviderConfigSnapshot>;
+  /**
+   * 运行时服务直接给出的 Provider（例如 Antigravity：模型由 agy 报告，不来自 Provider 配置）。
+   * 不经过 resolver，追加在配置 Provider 之后；id 与配置 Provider 冲突时丢弃，配置优先。
+   */
+  readonly externalSource?: ProviderSource<ExternalProviderSnapshot>;
   readonly resolver?: ProviderConfigResolver;
 }
 
@@ -53,6 +60,7 @@ interface RefreshWaiter {
 export class ProviderRegistryService {
   readonly #configSource: ProviderSource<ProviderConfigSnapshot>;
   readonly #accountSource: ProviderSource<AccountProviderConfigSnapshot>;
+  readonly #externalSource?: ProviderSource<ExternalProviderSnapshot>;
   readonly #resolver: ProviderConfigResolver;
   readonly #registry = new ProviderRegistry();
   readonly #changeListeners = new Set<(event: ProviderRegistryServiceChangedEvent) => void>();
@@ -70,6 +78,7 @@ export class ProviderRegistryService {
   constructor(dependencies: ProviderRegistryServiceDependencies) {
     this.#configSource = dependencies.configSource;
     this.#accountSource = dependencies.accountSource;
+    this.#externalSource = dependencies.externalSource;
     this.#resolver = dependencies.resolver ?? new ProviderConfigResolver();
   }
 
@@ -80,6 +89,13 @@ export class ProviderRegistryService {
       this.#sourceDisposers.push(
         this.#configSource.onDidChange((reason) => this.#refreshFromSource("config", reason)),
         this.#accountSource.onDidChange((reason) => this.#refreshFromSource("account", reason)),
+        ...(this.#externalSource
+          ? [
+              this.#externalSource.onDidChange((reason) =>
+                this.#refreshFromSource("external", reason),
+              ),
+            ]
+          : []),
       );
       await this.#requestRefresh("start");
       return;
@@ -140,7 +156,7 @@ export class ProviderRegistryService {
     this.#errorListeners.clear();
   }
 
-  #refreshFromSource(source: "config" | "account", reason: string): void {
+  #refreshFromSource(source: "config" | "account" | "external", reason: string): void {
     if (this.#disposed) return;
     void this.#requestRefresh(`${source}:${reason || "changed"}`).catch(() => {
       // Source 驱动的后台刷新通过 onDidRefreshError 报告；调用栈没有 Promise 消费者。
@@ -186,10 +202,12 @@ export class ProviderRegistryService {
 
       let config: ProviderConfigSnapshot;
       let account: AccountProviderConfigSnapshot;
+      let external: ExternalProviderSnapshot | undefined;
       try {
-        [config, account] = await Promise.all([
+        [config, account, external] = await Promise.all([
           this.#configSource.read(),
           this.#accountSource.read(),
+          this.#externalSource?.read(),
         ]);
       } catch (error) {
         if (generation < this.#requestedGeneration) continue;
@@ -211,7 +229,7 @@ export class ProviderRegistryService {
         continue;
       }
 
-      if (this.#hasSameSourceRevisions(config, account)) {
+      if (this.#hasSameSourceRevisions(config, account, external)) {
         this.#completedGeneration = generation;
         this.#resolveRefreshWaiters(generation, this.#snapshot!);
         reasons.clear();
@@ -229,11 +247,15 @@ export class ProviderRegistryService {
           accountStates: account.states,
           personalProviderOrder: config.personalProviderOrder,
         });
-        this.#registry.replace(resolution.registryProviders, [...reasons].join(","));
+        this.#registry.replace(
+          mergeExternalProviders(resolution.registryProviders, external),
+          [...reasons].join(","),
+        );
         const snapshot = Object.freeze({
           sourceRevisions: Object.freeze({
             config: config.revision,
             account: account.revision,
+            ...(external ? { external: external.revision } : {}),
           }),
           config: Object.freeze({ ...config }),
           account: freezeAccountSnapshot(account),
@@ -275,10 +297,12 @@ export class ProviderRegistryService {
   #hasSameSourceRevisions(
     config: ProviderConfigSnapshot,
     account: AccountProviderConfigSnapshot,
+    external: ExternalProviderSnapshot | undefined,
   ): boolean {
     return (
       this.#snapshot?.sourceRevisions.config === config.revision &&
-      this.#snapshot.sourceRevisions.account === account.revision
+      this.#snapshot.sourceRevisions.account === account.revision &&
+      this.#snapshot.sourceRevisions.external === external?.revision
     );
   }
 
@@ -301,6 +325,15 @@ export class ProviderRegistryService {
   #assertNotDisposed(): void {
     if (this.#disposed) throw new Error("ProviderRegistryService 已 dispose");
   }
+}
+
+function mergeExternalProviders(
+  configured: readonly Provider[],
+  external: ExternalProviderSnapshot | undefined,
+): readonly Provider[] {
+  if (!external || external.providers.length === 0) return configured;
+  const ids = new Set(configured.map((provider) => provider.providerId));
+  return [...configured, ...external.providers.filter((provider) => !ids.has(provider.providerId))];
 }
 
 function freezeAccountSnapshot(

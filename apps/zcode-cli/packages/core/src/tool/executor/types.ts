@@ -22,6 +22,7 @@ import type {
   ModelCatalogPort,
   OffPeakPort,
   VoicePort,
+  AntigravityUsagePort,
   CodeSearchPort,
   DiagnosticsPort,
   TopicResourcePort,
@@ -128,6 +129,8 @@ export interface ToolExecutorOptions {
   automationPort?: AutomationPort;
   offPeakPort?: OffPeakPort;
   voicePort?: VoicePort;
+  /** agy 配额（GCode fork）；在场即注册 AntigravityUsage，Agent launch 前检查。 */
+  antigravityUsagePort?: AntigravityUsagePort;
   speakCadence?: SpeakCadencePort;
   codeSearchPort?: CodeSearchPort;
   diagnosticsPort?: DiagnosticsPort;
@@ -268,6 +271,8 @@ export interface ToolExecutorDeps {
   automationPort?: AutomationPort;
   offPeakPort?: OffPeakPort;
   voicePort?: VoicePort;
+  /** agy 配额（GCode fork）；在场即注册 AntigravityUsage，Agent launch 前检查。 */
+  antigravityUsagePort?: AntigravityUsagePort;
   speakCadence?: SpeakCadencePort;
   codeSearchPort?: CodeSearchPort;
   diagnosticsPort?: DiagnosticsPort;

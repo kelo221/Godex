@@ -86,6 +86,8 @@ function registerRuntimeBuiltInTools(runtime: AgentRuntimeInternal, deps: AgentR
     // voicePort 只在 Host 的 runtime preferences 下发 voiceEnabled 时注入（GPUI 桌面）；
     // 子代理不暴露，避免并行 worker 抢着说话。
     includeSpeak: Boolean(deps.voicePort) && runtime.config.taskType !== "subagent_child",
+    // agy 配额只读，子代理同享（docs/design/v2/tool/22-antigravity-usage.md）。
+    includeAntigravityUsage: Boolean(deps.antigravityUsagePort),
     // codeSearchPort 只在 Host 下发 codeSearchEnabled 且 fff 原生库可加载时注入（GPUI）；子代理同享。
     includeCodeSearch: Boolean(deps.codeSearchPort),
     // diagnosticsPort 只在 Host 下发 lspDiagnosticsEnabled 时注入（GPUI）；子代理同享。
@@ -226,6 +228,7 @@ function createRuntimeToolExecutor(
     offPeakPort: deps.offPeakPort,
     voicePort: runtime.config.taskType === "subagent_child" ? undefined : deps.voicePort,
     speakCadence: runtime.speakCadence,
+    antigravityUsagePort: deps.antigravityUsagePort,
     codeSearchPort: deps.codeSearchPort,
     diagnosticsPort: deps.diagnosticsPort,
     topicResourcePort: deps.topicResourcePort,

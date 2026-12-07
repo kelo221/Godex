@@ -82,6 +82,7 @@ pub(crate) struct SettingsView {
     pub system_prompt: Option<crate::app::settings_system_prompt::PromptEditor>,
     pub provider_form: Option<crate::app::settings_provider_form::ProviderForm>,
     pub secrets_form: Option<crate::app::settings_secrets::SecretForm>,
+    pub antigravity_form: Option<crate::app::settings_antigravity_form::AntigravityForm>,
     pub focus: FocusHandle,
 }
 
@@ -97,6 +98,7 @@ impl SettingsView {
             system_prompt: None,
             provider_form: None,
             secrets_form: None,
+            antigravity_form: None,
         }
     }
 }

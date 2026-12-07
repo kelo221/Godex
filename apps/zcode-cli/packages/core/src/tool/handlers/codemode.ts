@@ -26,6 +26,7 @@ import {
   type ModelMessageContentBlock,
 } from "@zcode/contracts";
 import { describeNestedTool, searchNestedTools, shortDescription } from "../codemode/catalog.js";
+import { CODEMODE_TOOL_ALIAS_PRELUDE, CodemodeCallLedger } from "../codemode/ledger.js";
 import { runCodemodeScript } from "../codemode/sandbox.js";
 import type { ToolEntry, ToolHandler, ToolHandlerFailure } from "../types.js";
 
@@ -86,8 +87,8 @@ const CODEMODE_DESCRIPTION =
 
 const CODEMODE_INSTRUCTIONS = [
   "The input is raw JavaScript run as the body of an async function in a sandbox: top-level await and return work. There are no Node APIs, file system, network, timers, require or import; the outside world is reachable only through tools.",
-  "Call a tool as `await tools.<Name>(args)` with the same arguments you would give it directly (characters invalid in identifiers become `_`, e.g. `tools.mcp__my_server__search`). Each call goes through the normal permission checks; a denied, failed or invalid call rejects with an Error. Use Promise.allSettled() to keep the calls that succeeded.",
-  "Tool results come back as the text you would normally see (MCP tools with structured content return that object; images come back as image blocks). Calls are real and are not rolled back if the script fails.",
+  "Call a tool as `await tools.<Name>(args)` with the same arguments you would give it directly. `ALL_TOOLS` has the exact names (characters invalid in identifiers become `_`, e.g. `tools.mcp__my_server__search`). If your tool list shows a tool under an extra prefix, the short name works and so does the prefixed one, e.g. `tools.Edit` for `mcp__host__x_Edit`. Each call goes through the normal permission checks; a denied, failed or invalid call rejects with an Error. Use Promise.allSettled() to keep the calls that succeeded.",
+  "Tool results come back as the text you would normally see (MCP tools with structured content return that object; images come back as image blocks). Calls are real and are not rolled back if the script fails; a failed script's output lists every call it made, which ones succeeded, and which error stopped it, so check that list before re-running anything.",
   "Output: `text(value)` adds a text item (non-strings as JSON), `image(block)` adds an image, `console.log/info/warn/error` add console lines, `return value` adds a final item, `exit()` ends the script successfully.",
   "Discovery: `ALL_TOOLS` lists every callable tool; `await searchTools(query, {limit})` ranks tools (including ones not loaded into your tool list); `await describeTool(name)` returns a tool's TypeScript declaration.",
   "`store(key, value)` / `load(key)` keep small JSON values (ids, cursors) across codemode calls in this conversation; values persist only when the script succeeds.",
@@ -113,6 +114,7 @@ export function formatCodemodeText(
   result: CodemodeResult,
   durationMs: number,
   maxOutputTokens: number,
+  ledger?: CodemodeCallLedger,
 ): string {
   const texts: string[] = [];
   const consoleLines: string[] = [];
@@ -131,6 +133,12 @@ export function formatCodemodeText(
   if (consoleLines.length > 0) {
     parts.push(`<console_output>\n${consoleLines.join("\n")}\n</console_output>`);
   }
+  // 失败时总是列出调用清单；成功但没有任何输出时也列出，否则模型看不到做了什么。
+  const showLedger =
+    ledger !== undefined &&
+    ledger.size > 0 &&
+    (!result.ok || (texts.length === 0 && consoleLines.length === 0));
+  if (showLedger) parts.push(ledger.format(result.ok ? undefined : result.error.message));
   if (!result.ok) {
     const { error } = result;
     const label = error.kind === "script" ? (error.name ?? "Error") : error.kind;
@@ -179,12 +187,14 @@ const codemodeHandler: ToolHandler = async (input, context) => {
   }
 
   const catalog = nested.listTools();
+  const ledger = new CodemodeCallLedger();
   const tools: CodemodeTool[] = catalog.map((tool) => ({
     name: tool.name,
     ...(shortDescription(tool.description)
       ? { description: shortDescription(tool.description) }
       : {}),
-    execute: (args, { signal }) => nested.execute(tool.name, args, signal),
+    execute: (args, { signal }) =>
+      ledger.track(tool.name, args, () => nested.execute(tool.name, args, signal)),
   }));
   const globals: CodemodeTool[] = [
     {
@@ -204,7 +214,7 @@ const codemodeHandler: ToolHandler = async (input, context) => {
   const store = context.codemodeStore;
   const startedAt = Date.now();
   const result = await runCodemodeScript({
-    code: parsed.code,
+    code: CODEMODE_TOOL_ALIAS_PRELUDE + parsed.code,
     tools,
     globals,
     options: {
@@ -218,6 +228,7 @@ const codemodeHandler: ToolHandler = async (input, context) => {
     result,
     durationMs,
     parsed.options.maxOutputTokens ?? DEFAULT_MAX_OUTPUT_TOKENS,
+    ledger,
   );
   if (nested.hookContexts.length > 0) text = `${text}\n\n${nested.hookContexts.join("\n")}`;
   const storeWrites =

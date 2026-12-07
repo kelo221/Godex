@@ -82,6 +82,8 @@ export interface AgentCompletedOutput {
   usage?: ModelUsage;
   contextReport?: AgentContextReport;
   incomplete?: AgentIncompleteReport;
+  /** Antigravity 配额偏低时 launch 附上的一句提示（docs/design/v2/tool/22-antigravity-usage.md）。 */
+  quotaNotice?: string;
 }
 
 export interface AgentUsageEntriesInput {
@@ -138,6 +140,7 @@ export interface AgentBackgroundedOutput {
   backgroundTaskId: string;
   outputFile: string;
   canReadOutputFile: boolean;
+  quotaNotice?: string;
 }
 
 export type AgentOutput = AgentCompletedOutput | AgentBackgroundedOutput;
@@ -175,6 +178,7 @@ export const AgentCompletedOutputSchema = z
       .object({ remainingItems: z.array(z.string()) })
       .strict()
       .optional(),
+    quotaNotice: z.string().optional(),
   })
   .strict();
 
@@ -190,6 +194,7 @@ export const AgentBackgroundedOutputSchema = z
     backgroundTaskId: z.string(),
     outputFile: z.string(),
     canReadOutputFile: z.boolean(),
+    quotaNotice: z.string().optional(),
   })
   .strict();
 
@@ -265,6 +270,8 @@ export const AgentErrorCode = {
   BACKGROUND_UNAVAILABLE: "agent_background_unavailable",
   UNKNOWN_AGENT_TYPE: "agent_unknown_type",
   CHILD_RUNTIME_FAILED: "agent_child_runtime_failed",
+  /** GCode fork：子代理模型的套餐配额已耗尽（Antigravity）。 */
+  MODEL_QUOTA_EXHAUSTED: "agent_model_quota_exhausted",
 } as const;
 
 export type AgentErrorCode = (typeof AgentErrorCode)[keyof typeof AgentErrorCode];

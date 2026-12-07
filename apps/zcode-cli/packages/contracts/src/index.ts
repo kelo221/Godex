@@ -30,6 +30,7 @@ export * from "./interfaces/model-catalog.port.js";
 export * from "./interfaces/automation.port.js";
 export * from "./interfaces/off-peak.port.js";
 export * from "./interfaces/voice.port.js";
+export * from "./interfaces/antigravity-usage.port.js";
 export * from "./interfaces/code-search.port.js";
 export * from "./interfaces/diagnostics.port.js";
 export * from "./interfaces/worktree.port.js";

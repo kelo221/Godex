@@ -513,6 +513,8 @@ export const zcodeProtocolNotifications = {
   pluginOperationProgress: "plugins/operationProgress",
   processResourceSample: "process/resourceSample",
   processNetworkRequests: "process/networkRequests",
+  // 浏览器登录完成、额度探测结果、账号轮换：整份 view 推送（zcodeAntigravityViewResultSchema）。
+  antigravityChanged: "antigravity/changed",
 } as const;
 
 export const zcodePluginStartupDegradedSchema = z.object({ reason: z.literal("timeout") }).strict();
@@ -3028,6 +3030,142 @@ export const zcodeSecretsSyncResultSchema = z
   .strict();
 export type ZCodeSecretsSyncResult = z.infer<typeof zcodeSecretsSyncResultSchema>;
 
+// GPUI 专属：Antigravity（agy acp）多账号（docs/plans/2026-11-16-antigravity-acp-accounts-plan.md）。
+// API Key 只写不读：任何 view 都只带 hasApiKey，密钥由 CLI 存进系统凭据库。
+export const ANTIGRAVITY_MAX_ACCOUNTS = 32;
+export const antigravityAuthMethodSchema = z.enum([
+  "oauth-personal",
+  "oauth-business",
+  "gemini-api-key",
+  "agent-platform",
+]);
+export type AntigravityAuthMethod = z.infer<typeof antigravityAuthMethodSchema>;
+const antigravityAccountIdSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,64}$/, "invalid Antigravity account id");
+const antigravityLabelSchema = z.string().trim().min(1).max(80);
+const antigravityGcpFieldSchema = z.string().trim().max(128);
+// 合规（Antigravity Additional Terms，2026-11-20 核对）：GCode 不读写 agy 的 OAuth token、
+// 不用它调 Google 接口（因此没有额度探测），也不在额度耗尽时自动换号；账号由用户手动选。
+export const zcodeAntigravityAccountSchema = z
+  .object({
+    accountId: antigravityAccountIdSchema,
+    label: antigravityLabelSchema,
+    authMethod: antigravityAuthMethodSchema,
+    gcpProject: antigravityGcpFieldSchema.optional(),
+    gcpLocation: antigravityGcpFieldSchema.optional(),
+    hasApiKey: z.boolean(),
+    status: z.enum(["signed-out", "signing-in", "signed-in", "error"]),
+    message: z.string().optional(),
+  })
+  .strict();
+export type ZCodeAntigravityAccount = z.infer<typeof zcodeAntigravityAccountSchema>;
+export const zcodeAntigravityViewSchema = z
+  .object({
+    revision: z.number().int().nonnegative(),
+    cli: z
+      .object({
+        // unsupported = 已安装但缺少多账号所需的 --gemini-dir 等参数。
+        status: z.enum(["ready", "missing", "unsupported"]),
+        version: z.string().optional(),
+        message: z.string().optional(),
+      })
+      .strict(),
+    // 所有 Antigravity 会话使用的账号；只由用户切换。没有账号时缺省。
+    activeAccountId: antigravityAccountIdSchema.optional(),
+    accounts: z.array(zcodeAntigravityAccountSchema).max(ANTIGRAVITY_MAX_ACCOUNTS),
+  })
+  .strict();
+export type ZCodeAntigravityView = z.infer<typeof zcodeAntigravityViewSchema>;
+
+export const zcodeAntigravityReadParamsSchema = z
+  .object({ refresh: z.boolean().optional() })
+  .strict();
+export const zcodeAntigravityViewResultSchema = z
+  .object({ view: zcodeAntigravityViewSchema })
+  .strict();
+export type ZCodeAntigravityViewResult = z.infer<typeof zcodeAntigravityViewResultSchema>;
+
+export const zcodeAntigravityOperationSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("addAccount"),
+      label: antigravityLabelSchema,
+      authMethod: antigravityAuthMethodSchema,
+      gcpProject: antigravityGcpFieldSchema.optional(),
+      gcpLocation: antigravityGcpFieldSchema.optional(),
+      apiKey: z.string().trim().min(1).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal("updateAccount"),
+      accountId: antigravityAccountIdSchema,
+      label: antigravityLabelSchema.optional(),
+      authMethod: antigravityAuthMethodSchema.optional(),
+      gcpProject: antigravityGcpFieldSchema.optional(),
+      gcpLocation: antigravityGcpFieldSchema.optional(),
+      // 空串 = 删除已存的 Key；缺省 = 不变。
+      apiKey: z.string().trim().optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal("removeAccount"), accountId: antigravityAccountIdSchema }).strict(),
+  z
+    .object({
+      type: z.literal("reorderAccounts"),
+      accountIds: z
+        .array(antigravityAccountIdSchema)
+        .max(ANTIGRAVITY_MAX_ACCOUNTS)
+        .refine((ids) => new Set(ids).size === ids.length, "duplicate account id"),
+    })
+    .strict(),
+  z
+    .object({ type: z.literal("setActiveAccount"), accountId: antigravityAccountIdSchema })
+    .strict(),
+]);
+export type ZCodeAntigravityOperation = z.infer<typeof zcodeAntigravityOperationSchema>;
+export const zcodeAntigravityMutateParamsSchema = z
+  .object({ operation: zcodeAntigravityOperationSchema })
+  .strict();
+export const zcodeAntigravityMutateResultSchema = z
+  .object({ view: zcodeAntigravityViewSchema, accountId: antigravityAccountIdSchema.optional() })
+  .strict();
+export type ZCodeAntigravityMutateResult = z.infer<typeof zcodeAntigravityMutateResultSchema>;
+
+export const zcodeAntigravityAccountParamsSchema = z
+  .object({ accountId: antigravityAccountIdSchema })
+  .strict();
+export const zcodeAntigravitySignInStartResultSchema = z
+  .object({
+    flowId: nonEmptyString,
+    // 只接受 Google OAuth 地址；Key 类登录直接完成，不返回 URL。
+    authorizationUrl: z
+      .string()
+      .url()
+      .refine((value) => value.startsWith("https://accounts.google.com/"), "not a Google URL")
+      .optional(),
+  })
+  .strict();
+export type ZCodeAntigravitySignInStartResult = z.infer<
+  typeof zcodeAntigravitySignInStartResultSchema
+>;
+export const zcodeAntigravitySignInCompleteParamsSchema = z
+  .object({
+    flowId: nonEmptyString,
+    // 手机 / 远程：用户粘贴浏览器最终跳转到的本机回调地址，由 CLI 转发给 agy。
+    callbackUrl: z
+      .string()
+      .url()
+      .refine(
+        (value) => /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(value),
+        "not a loopback URL",
+      ),
+  })
+  .strict();
+export const zcodeAntigravitySignInCancelParamsSchema = z
+  .object({ flowId: nonEmptyString })
+  .strict();
+
 export const zcodeWorkspaceUpdateOffPeakToolPolicyParamsSchema = z
   .object({
     workspace: zcodeWorkspaceRefSchema,
@@ -4678,6 +4816,13 @@ export const zcodeProtocolMethods = {
   workspaceUpdateSystemPrompt: "workspace/updateSystemPrompt",
   // GPUI 专属密钥库整表同步（apps/zcode-gpui/SECRETS.md）。
   secretsSync: "secrets/sync",
+  // GPUI 专属 Antigravity 多账号（docs/plans/2026-11-16-antigravity-acp-accounts-plan.md）。
+  antigravityRead: "antigravity/read",
+  antigravityMutate: "antigravity/mutate",
+  antigravitySignInStart: "antigravity/signIn/start",
+  antigravitySignInComplete: "antigravity/signIn/complete",
+  antigravitySignInCancel: "antigravity/signIn/cancel",
+  antigravitySignOut: "antigravity/signOut",
   // Off-Peak 工具面门禁是 workspace 级事实（灰度 + 本地/远程），由 host 在 agent 就绪时同步；
   // CLI 对 legacy create/resume 与 v4 冷恢复统一读取。旧 CLI method-not-found → host 降级忽略。
   workspaceUpdateOffPeakToolPolicy: "workspace/updateOffPeakToolPolicy",

@@ -44,6 +44,8 @@ notify = { version = "8", default-features = false }
 # macOS Keychain, Linux Secret Service (pure-Rust zbus). The phone holds no secrets.
 [target.'cfg(not(target_os = "android"))'.dependencies]
 keyring = "4.2"
+# Dictation (DICTATION.md): microphone capture streamed to the user's Hex app.
+cpal = "0.18"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
@@ -63,6 +65,9 @@ windows = { version = "0.62", features = [
     "Win32_System_Registry",
     # GetUserNameW: the account name in the legacy credential key (secrets/credential_cipher.rs).
     "Win32_System_WindowsProgramming",
+    # IAudioEndpointVolume: unmute a muted mic for a dictation (DICTATION.md).
+    "Win32_Media_Audio",
+    "Win32_Media_Audio_Endpoints",
 ] }
 
 [dev-dependencies]

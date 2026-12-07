@@ -23,6 +23,7 @@ import {
   type BackgroundResultOriginMeta,
   type AgentCompletedOutput,
   type AgentOutput,
+  type AntigravityQuotaCheck,
   type Logger,
   type ModelUsage,
   type SessionEvent,
@@ -180,6 +181,14 @@ export interface ExploreSubagentPortOptions {
   foregroundOnly?: boolean;
   /** 缺席时 `isolation: "worktree"` 在启动前明确报错，不在父 checkout 中运行。 */
   worktreeIsolation?: WorktreeIsolationPort;
+  /**
+   * GCode fork：Agent launch 前检查子代理模型的套餐配额（目前只有 Antigravity）。耗尽时在登记任何
+   * 生命周期状态之前失败；偏低时照常运行并在结果里附 quotaNotice。
+   */
+  checkModelQuota?: (
+    profile: AgentProfile,
+    options?: SubagentRunOptions,
+  ) => Promise<AntigravityQuotaCheck>;
   logger?: Logger;
 }
 
@@ -238,6 +247,19 @@ export function createExploreSubagentPort(options: ExploreSubagentPortOptions): 
       launchOptions?: SubagentLaunchOptions,
     ): Promise<AgentOutput> {
       const { profile, request } = resolveAgentProfileForRequest(getProfiles(), rawRequest);
+      const quota = await options.checkModelQuota?.(profile, launchOptions);
+      if (quota?.status === "exhausted") {
+        throw createCoreError(CoreErrorType.ToolExecutionFailed, quota.message, {
+          context: {
+            code: AgentErrorCode.MODEL_QUOTA_EXHAUSTED,
+            agentType: rawRequest.agentType,
+            parentToolCallId: rawRequest.parentToolCallId,
+          },
+          recoverable: true,
+        });
+      }
+      const withQuotaNotice = (output: AgentOutput): AgentOutput =>
+        quota?.status === "low" ? { ...output, quotaNotice: quota.message } : output;
       const executionRequest = toSubagentExecutionRequest(request);
       const backgroundRequested =
         !options.foregroundOnly &&
@@ -258,13 +280,15 @@ export function createExploreSubagentPort(options: ExploreSubagentPortOptions): 
             },
           );
         }
-        return port.start(executionRequest, {
-          signal: launchOptions?.signal,
-          ...(launchOptions?.model ? { model: launchOptions.model } : {}),
-          ...(launchOptions?.modelOverride ? { modelOverride: launchOptions.modelOverride } : {}),
-        });
+        return withQuotaNotice(
+          await port.start(executionRequest, {
+            signal: launchOptions?.signal,
+            ...(launchOptions?.model ? { model: launchOptions.model } : {}),
+            ...(launchOptions?.modelOverride ? { modelOverride: launchOptions.modelOverride } : {}),
+          }),
+        );
       }
-      return port.run(executionRequest, launchOptions);
+      return withQuotaNotice(await port.run(executionRequest, launchOptions));
     },
 
     async run(

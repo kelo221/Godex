@@ -566,6 +566,7 @@ async function executeToolCallImpl(
         automationPort: deps.automationPort,
         offPeakPort: deps.offPeakPort,
         voicePort: deps.voicePort,
+        antigravityUsagePort: deps.antigravityUsagePort,
         speakCadence: deps.speakCadence,
         codeSearchPort: deps.codeSearchPort,
         diagnosticsPort: deps.diagnosticsPort,

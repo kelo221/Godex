@@ -801,6 +801,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
     providerModelRuntime = new ApiProviderModelRuntime({
       registry: options.providerRegistry,
       modelAdapter,
+      ...(options.agentModels ? { agentModels: options.agentModels } : {}),
     });
     providerModelRuntime.start();
     // model factory 提前到三条 workflow child 装配线之前构造：script workflow bridge、dwf actor
@@ -1097,6 +1098,7 @@ export async function createZCodeApp(options: ZCodeAppOptions): Promise<ZCodeApp
       automationPort: options.automationPort,
       offPeakPort: options.offPeakPort,
       voicePort: options.voicePort,
+      antigravityUsagePort: options.antigravityUsagePort,
       codeSearchPort: options.codeSearchPort,
       diagnosticsPort: options.diagnosticsPort,
       worktreeIsolationPort: options.worktreeIsolationPort,
