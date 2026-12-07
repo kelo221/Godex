@@ -4,11 +4,13 @@
 //! of launching a CLI itself.
 //!
 //! - `scope`: per phone socket allowlist, id remap and subscription routing.
-//! - `pairing`, `tls`, `listener`, `gateway`: the desktop side.
+//! - `pairing`, `tls`, `listener`, `routes`, `gateway`: the desktop side
+//!   (`routes`: LAN / tailnet detection and the accepted-route rule).
 //! - `staging`: desktop end of phone attachment uploads.
 //! - `file_read`: desktop end of phone image fetches.
-//! - `client`, `phone_state`, `phone_sync`, `phone_files`, `desktop_images`:
-//!   the phone side.
+//! - `client`, `target`, `phone_state`, `phone_sync`, `phone_files`,
+//!   `desktop_images`: the phone side (`target`: the stored pairing and its
+//!   route order).
 //! - `line_socket`, `link`, `handshake`: shared by both.
 
 pub(crate) mod client;
@@ -24,8 +26,10 @@ pub(crate) mod pairing;
 pub mod phone_files;
 pub(crate) mod phone_state;
 mod phone_sync;
+mod routes;
 pub(crate) mod scope;
 pub(crate) mod staging;
+mod target;
 pub(crate) mod tls;
 
 use std::sync::Mutex;
