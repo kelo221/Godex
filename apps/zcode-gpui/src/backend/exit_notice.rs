@@ -70,6 +70,7 @@ mod tests {
         BackendExit {
             code,
             killed_by_gpui,
+            repair_required: false,
         }
     }
 

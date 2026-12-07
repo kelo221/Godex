@@ -11,7 +11,8 @@ This file is the spec for the feature. Update it before changing behaviour.
   screen for a desktop `zcode-gpui` instance on the same network. It never runs an agent,
   CLI or Host itself (AGENTS.md: the phone reuses the existing host and runtime).
 - **Local network only** for the first version. No external relay, no Z.AI account, and
-  no official phone web page. Off-network use means the user's own tunnel (e.g. Tailscale).
+  no official phone web page. Off-network use means the user's own Tailscale, which the
+  desktop accepts only when "Allow over Tailscale" is on (see Transport and pairing).
 - Off by default on the desktop. Pairing uses a QR code shown by the desktop. One phone
   is paired at a time; the desktop can revoke it.
 - **Phone scope:**
@@ -45,7 +46,8 @@ Android phone: zcode-gpui (remote-client build)         Desktop: zcode-gpui (loc
 | CLI process, initialize result, reverse RPC answers | Desktop `zcode-gpui` (as today). The phone never receives reverse RPC. |
 | Phone subscriptions (`subscriptionId` ownership, held early frames) | Desktop remote scope, per phone connection. Dropped on disconnect. |
 | `connectionId`, `clientMode` | Set by the desktop scope (`gpui-lan-<device>-<uuid>`, `web-remote-replayable`). Never taken from the phone. |
-| Pairing secret | Phone: device token in app-private storage. Desktop: SHA-256 of it only. |
+| Pairing secret | Phone: device token and client key in app-private storage. Desktop: SHA-256 of the token and of the phone's certificate only. |
+| Last good route | Phone: `lastGood` in `remote-pairing.json`, written after a successful `auth` under the file lock, only while the file holds the same pairing. |
 
 Event order:
 
@@ -66,7 +68,9 @@ phone reconnects ─▶ subscribes again ─▶ snapshot (resume-from-seq is a l
 - **Socket handshake.** The first line is `{"type":"pair","pairingToken","deviceName"}` or
   `{"type":"auth","deviceToken"}`. The desktop replies with the workspace list. Then
   `{"type":"open","workspaceKey"}` switches the socket to raw V4 lines for that workspace.
-- **QR / link.** `zcode-gpui://pair?host=…&port=…&fp=<sha256>&t=<one-time token, 5 min>`.
+- **QR / link.** `zcode-gpui://pair?host=…&port=…&fp=<sha256>&t=<one-time token, 5 min>&routes=<a,b>`.
+  `routes` lists the desktop's addresses (LAN first, then Tailscale when allowed); `host` is
+  the first one, for older phones. A link without `routes` means `routes=host`.
   Scanning with the phone's camera app opens the link in the app.
 - **Method allowlist (desktop scope):**
   - **Allowed:**
@@ -184,39 +188,128 @@ socket closed ──────Closed────▶ scope.close: flow closed +
   (the phone reconnects and re-subscribes to a fresh snapshot).
 - **Phone activity** counts as workspace activity, so idle unload leaves it alone.
 
-**Transport and pairing.**
+**Transport and pairing** (mutual pinning and Tailscale reach: 2026-12-07,
+`docs/plans/2026-12-07-phone-offlan-pinning-plan.md`).
 
-- TCP port 47821 on the desktop's LAN address (the interface of its default route), TLS 1.3
-  via rustls with the `ring` provider. The desktop's self-signed certificate (rcgen) is
-  created once and stored in the data dir. The phone accepts only the SHA-256 fingerprint
-  of that certificate from the pairing link.
+- TCP port 47821, TLS 1.3 only, rustls with the `ring` provider. Both ends have a
+  self-signed rcgen certificate, created once and kept in their own data dir:
+  - desktop: `phone-remote-cert.der` / `phone-remote-key.der`;
+  - phone: `phone-client-cert.der` / `phone-client-key.der` (app-private storage).
+
+  Key, pairing and `phone-remote.json` / `remote-pairing.json` writes go through a `.part`
+  file and a rename; key and token files are mode 0600 on unix. A certificate and key that
+  do not belong together are replaced as a pair. The desktop disables TLS session
+  resumption, so every socket proves possession of the client key with a full handshake.
+- **Trust model: mutual pinning plus a device token.**
+  - The phone accepts only the desktop certificate whose SHA-256 is `fp` in the pairing link.
+  - The desktop requires a client certificate on every socket. Its verifier accepts any
+    end-entity certificate, but rustls still checks the TLS 1.3 signature, so the phone has
+    proven it holds that key. The pin itself is checked after the handshake, against the
+    SHA-256 of the session's peer certificate (never a JSON field).
+  - `auth` needs both the device token and the pinned certificate, so a copied
+    `remote-pairing.json` without the key files is refused, and so is a key without the token.
+- **Routes.** The desktop listens on `0.0.0.0:47821` and checks each accepted socket's
+  local and peer address (canonical IPv4) before TLS:
+  - a peer in `100.64.0.0/10` is refused unless "Allow over Tailscale" is on;
+  - a local address in `100.64.0.0/10` is accepted only when Tailscale is allowed and it
+    is the detected tailnet address (never when Tailscale is not detected);
+  - otherwise the local address must be loopback or the current default-route (LAN) address.
+
+  Anything else is closed silently. The accept thread caches the LAN and tailnet addresses
+  for 2 s and reads "Allow over Tailscale" from an atomic mirror, never taking the pairing
+  lock; the rule is checked again under the pairing lock right before `pair`/`auth` is
+  accepted (`not_allowed` otherwise). One wildcard socket instead of one per address,
+  because the LAN address changes with Wi-Fi and Tailscale may start after GCode; both would
+  otherwise need a rebind. The cost is that the port answers SYNs on every interface;
+  nothing beyond TCP accept is exposed there.
+- **Tailscale.** The tailnet IPv4 is the local address of a UDP socket "connected" to
+  `100.100.100.100:53` (Tailscale's service address; nothing is sent), accepted only inside
+  `100.64.0.0/10`. "Allow over Tailscale" is stored in `phone-remote.json` and is **off by
+  default**: it widens who can reach the port, so the user opts in. Turning it off closes
+  the phone sockets that came over Tailscale. Toggling it invalidates the outstanding
+  pairing link, whose route list is then wrong. A link never lists a `100.64.0.0/10`
+  address as the LAN route.
 - Lines are newline-delimited and capped at `MAX_RAW_LINE_BYTES` in both directions. An
   overlong line closes the socket.
 - Handshake: the first line must arrive within 10 s and is `pair` or `auth`. The reply is
   `{"type":"paired","deviceToken"}` (pairing only), then `{"type":"workspaces","workspaces":
   [{key,display,purpose}]}`. The next line is either `{"type":"open","workspaceKey"}`,
   answered with `{"type":"opened"}` after which both sides switch to raw V4 lines, or the
-  phone closes (list-only socket). Errors are
-  `{"type":"error","code"}` followed by close.
-- Pairing tokens are 32 random bytes, single-use, valid for 5 minutes. A new pairing replaces
-  the previously paired phone. The desktop stores only the SHA-256 of the device token, with
-  the device name and pairing time, in `phone-remote.json` in the data dir, plus whether the
-  listener is enabled (default off).
-- More than 5 failed `pair`/`auth` attempts from one IP within a minute are refused until the
-  minute passes.
+  phone closes (list-only socket). Errors are `{"type":"error","code"}` followed by close.
+  Codes: `rate_limited`, `invalid_pairing_token`, `unauthorized`, `repair_required`,
+  `bad_handshake`, `not_allowed`.
+- Pairing tokens are 32 random bytes, single-use, valid for 5 minutes. Only the newest link
+  is valid: issuing a link, pairing, revoking, turning the gateway off or toggling
+  Tailscale invalidates the outstanding one. A new pairing replaces the previously paired
+  phone and its pin. The desktop stores the SHA-256 of the device token
+  and of the phone's certificate (`clientCertSha256`), with the device name and pairing time,
+  in `phone-remote.json`, plus whether the listener is enabled (default off) and
+  `allowTailscale` (default off). Revoke clears the device and its pin.
+- **Device generation.** Every pairing and revoke bumps the store's device generation; the
+  listener reports the generation a socket was admitted under. The gateway drops an
+  admitted socket if the listener is off, its generation is stale, or it came over
+  Tailscale while Tailscale is no longer allowed. Admitting a socket of a newer generation
+  closes every socket of an older one, so a new pairing kicks the old phone.
+- **Re-pair migration.** A device stored before pinning has no `clientCertSha256`. Its correct
+  device token gets `repair_required` (counted as a failure). The phone stops retrying and
+  shows "pair again"; a new pairing link fixes it. The phone classifies only that exact
+  code as repair, carried on the failed list fetch's typed error or on that connection's
+  exit (`BackendExit.repair_required`); Forget desktop clears the message. Older phones that send no client
+  certificate fail the TLS handshake and must be updated.
+- After 5 failed attempts from one IP within a minute, further attempts of that kind are
+  refused until the minute passes. `pair` and `auth` have separate counters (bad token,
+  wrong pin and `repair_required` count toward `auth`), so a phone stuck on
+  `repair_required` can still pair again. A successful pairing clears that IP's counters,
+  so the re-paired phone can `auth` at once.
 - Tokens and links are never logged.
 
+```text
+phone                                         desktop listener thread
+TCP connect (route: last good, then the rest) ─▶ local/peer route rule? else close (before TLS)
+TLS 1.3: verify desktop cert == fp       ◀──── server cert
+         client cert + CertificateVerify ────▶ signature valid (key possession), cert required
+{"type":"pair",token} ───────────────────────▶ [pairing lock] route rule again ─▶ pair limit
+                                               ─▶ token valid ─▶ store pin = sha256(session
+                                               peer cert) + sha256(device token), generation+1
+{"type":"auth",deviceToken} ─────────────────▶ [pairing lock] route rule again ─▶ auth limit
+                                               ─▶ token hash and pin both match
+                                               (no pin stored: repair_required)
+                                               ─▶ Authed{generation, viaTailnet}
+                                               AppState: listener on, generation current,
+                                               Tailscale still allowed? else drop; close
+                                               older-generation sockets
+                                    ◀──────── workspaces ...
+phone: auth answered ─▶ [file lock] re-read remote-pairing.json; same pairing? save lastGood
+```
+
 **Desktop Settings › Phone** (last in the Data and statistics group): an enable switch, the listen
-address, the pairing link with a QR code and a copy button (a fresh link per click, valid 5
-minutes), the paired phone's name with a Revoke button, and the number of connected phone
-sockets. Revoke drops the stored device and closes its sockets.
+addresses, an "Allow over Tailscale" switch with the detected tailnet address or "Tailscale
+not detected", the pairing link with a QR code and a copy button (a fresh link per click,
+valid 5 minutes), the paired phone's name with a Revoke button, and the number of connected
+phone sockets. Revoke drops the stored device and closes its sockets.
+
+**Acceptance (mutual pinning and Tailscale):**
+
+- A phone paired with the new build connects; the desktop has its `clientCertSha256`.
+- A different client certificate with the right device token: `unauthorized`, counted
+  toward the rate limit. No client certificate: the TLS handshake fails.
+- Re-pairing replaces the pin; revoke clears it.
+- A `phone-remote.json` from before pinning loads; that phone gets `repair_required` and
+  shows "pair again" without retrying in a loop.
+- With "Allow over Tailscale" on, a link lists the LAN and tailnet addresses; a phone on
+  mobile data with Wi-Fi off connects over Tailscale. With it off, tailnet sockets are closed
+  before TLS, and an admitted tailnet socket is dropped by the gateway.
+- A link without `routes` still pairs; the phone tries its last good route first.
+- A newer link invalidates the older one. Re-pairing closes the old phone's open sockets.
+- Updating `lastGood` never brings back a forgotten or replaced pairing.
 
 **Phone (`remote-client`).** Selected at runtime on Android, not with a cargo feature yet (the
 `local-backend`/`remote-client` feature split stays open in phase 1).
 
 - `Startup::remote_client()` makes `AppState` start with no local workspaces and no local
   agent. It reads the pairing from `$HOME/remote-pairing.json`
-  (`{host,port,fingerprint,deviceToken}`) and fetches the desktop's workspace list over a
+  (`{host,port,fingerprint,deviceToken,routes,lastGood}`; a file without `routes` means
+  `[host]`) and fetches the desktop's workspace list over a
   list-only socket. Each desktop workspace becomes a `WorkspaceHandle` with the desktop's key
   and display name and a remote target instead of launch candidates.
 - `WorkspaceHandle::try_spawn` with a remote target calls `remote::client::connect`, which
@@ -225,13 +318,38 @@ sockets. Revoke drops the stored device and closes its sockets.
 - Reconnect: a remote workspace never runs out of candidates. After a drop it retries with
   backoff (1 s doubling to 15 s), showing "desktop offline" before the first successful start
   and "reconnecting to desktop" after. A re-subscribe brings a fresh snapshot.
-- Pairing link: `zcode-gpui://pair?host=…&port=…&fp=…&t=…`. Android delivers it through an
+- Pairing link: `zcode-gpui://pair?host=…&port=…&fp=…&t=…&routes=…`. Android delivers it through an
   intent filter on `MainActivity` (camera QR scan or `adb shell am start -d`) and a JNI call
   into Rust. Settings › Phone on the phone also accepts a pasted link. Pairing sends
   `pair`, stores the returned device token, then loads the workspace list.
 - When the phone isn't paired, the sidebar shows no workspaces and an error banner explains
   how to pair. Settings › Phone on the phone shows the paired desktop, "Pair from clipboard"
   and "Forget desktop".
+- Sidebar refresh (2026-12-07). The desktop owns the workspace list, and the phone keeps its copy in step:
+  - **Refresh:** the phone fetches the list again over a list-only socket every 30 s. The
+    app's 500 ms poll checks the deadline. gpui_android gives the app no resume or focus
+    signal, so a refresh that came due while Android froze the app runs on the first tick
+    after it resumes. There is no refresh while the phone is unpaired, while a fetch or its
+    offline retry is still running, or while the `repair_required` banner shows. Successful
+    `auth`s don't count against the desktop's rate limit, which counts only failures.
+  - **Reconcile:** the phone's list follows the desktop's order. A workspace it already has
+    keeps its connection and takes the desktop's display name and purpose. The Tasks
+    workspace always shows as "Tasks". A workspace the desktop no longer lists is unloaded:
+    its socket closes, its mirrors are dropped, and it leaves the phone's sidebar. This never
+    writes the desktop's settings. Two kinds of workspace stay, after the desktop's list,
+    until a later refresh after the user leaves them: the active workspace (or the one holding
+    the open session), and a workspace with unsent draft text.
+  - **Warm:** after a list is applied, the phone runs the desktop's warm pass
+    (`AppState::warm_targets`) with the same selection, starting the targets 400 ms apart.
+    That is Tasks, then the folders open in this sidebar, never the active workspace. Each
+    target is warmed at most once per pairing, so later refreshes don't keep an agent alive
+    against the idle reaper. The phone's open-folder set lives in memory only, so at launch
+    this is Tasks alone. As on the desktop, a closed project isn't warmed: it shows no rows,
+    and opening it starts its socket.
+  - **Acceptance:** a project renamed, added or removed on the desktop shows that way on the
+    phone within about 30 s, without reopening the app or opening the project. The Tasks list
+    updates live while every project stays closed. A removed project that is active, or that
+    holds a draft, stays until the user leaves it. Tests: `src/remote/phone_sync_tests.rs`.
 - The dock (git review, files, workflows, plugins, MCP) and the terminal act on the device's
   own files, so the phone build hides their header toggles and never renders them, including
   the dock's automatic opening for a turn with a plan (`RootView::desktop_tools`).

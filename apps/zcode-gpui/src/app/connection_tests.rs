@@ -97,6 +97,7 @@ fn unexpected_exit_after_startup_shows_a_banner(cx: &mut TestAppContext) {
         Some(BackendExit {
             code: Some(0xE000_0008_u32 as i32),
             killed_by_gpui: false,
+            repair_required: false,
         }),
         cx,
     );
@@ -106,6 +107,7 @@ fn unexpected_exit_after_startup_shows_a_banner(cx: &mut TestAppContext) {
         Some(BackendExit {
             code: Some(1),
             killed_by_gpui: true,
+            repair_required: false,
         }),
         cx,
     );

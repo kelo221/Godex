@@ -7,7 +7,8 @@
 //! - `pairing`, `tls`, `listener`, `gateway`: the desktop side.
 //! - `staging`: desktop end of phone attachment uploads.
 //! - `file_read`: desktop end of phone image fetches.
-//! - `client`, `phone_state`, `phone_files`, `desktop_images`: the phone side.
+//! - `client`, `phone_state`, `phone_sync`, `phone_files`, `desktop_images`:
+//!   the phone side.
 //! - `line_socket`, `link`, `handshake`: shared by both.
 
 pub(crate) mod client;
@@ -22,6 +23,7 @@ pub(crate) mod listener;
 pub(crate) mod pairing;
 pub mod phone_files;
 pub(crate) mod phone_state;
+mod phone_sync;
 pub(crate) mod scope;
 pub(crate) mod staging;
 pub(crate) mod tls;
@@ -42,4 +44,39 @@ pub fn submit_pair_link(link: String) {
 
 pub(crate) fn take_pending_link() -> Option<String> {
     PENDING_LINK.lock().ok().and_then(|mut slot| slot.take())
+}
+
+/// Write `bytes` to `path` through a `.part` file and a rename, so a reader
+/// never sees half a file. `private` files (keys, tokens) are created with
+/// mode 0o600 on unix; on Windows the per-user data dir's ACL applies.
+pub(crate) fn write_file_atomic(
+    path: &std::path::Path,
+    bytes: &[u8],
+    private: bool,
+) -> Result<(), String> {
+    use std::io::Write;
+    let dir = path.parent().ok_or("file has no parent directory")?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let part = dir.join(format!("{name}.{}.part", uuid::Uuid::now_v7()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if private {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    let written = options
+        .open(&part)
+        .and_then(|mut file| file.write_all(bytes).and_then(|()| file.sync_all()))
+        .and_then(|()| std::fs::rename(&part, path));
+    written.map_err(|e| {
+        let _ = std::fs::remove_file(&part);
+        e.to_string()
+    })
 }

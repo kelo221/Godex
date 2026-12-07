@@ -45,6 +45,15 @@ impl AppState {
     pub(crate) fn warm_sidebar(&mut self, cx: &mut Context<Self>) {
         self.seed_cached_sessions();
         let targets = self.warm_targets();
+        Self::warm_in_background(targets, cx);
+    }
+
+    /// Start `targets` one by one, `WARM_STAGGER` apart (also the phone's
+    /// warm pass after a workspace list, remote/phone_state.rs).
+    pub(crate) fn warm_in_background(targets: Vec<String>, cx: &mut Context<Self>) {
+        if targets.is_empty() {
+            return;
+        }
         cx.spawn(async move |this, cx| {
             for key in targets {
                 cx.background_executor().timer(WARM_STAGGER).await;

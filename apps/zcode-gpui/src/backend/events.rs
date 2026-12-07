@@ -156,7 +156,7 @@ impl AppState {
             return true;
         }
         if ws.remote.is_some() {
-            return self.handle_remote_exit(ws_key, cx);
+            return self.handle_remote_exit(ws_key, exit, cx);
         }
         if !ws.started {
             // Candidate failed before storage startup: next candidate,

@@ -23,6 +23,10 @@ struct OpenScope {
 struct PhoneConn {
     outbound: PhoneOutbound,
     open: Option<OpenScope>,
+    /// The pairing store's `device_generation` this socket was admitted under.
+    generation: u64,
+    /// Arrived on the tailnet address; closed when Tailscale is disallowed.
+    via_tailnet: bool,
 }
 
 pub(crate) struct PhoneGateway {
@@ -61,6 +65,20 @@ impl PhoneGateway {
 
     pub(crate) fn enabled(&self) -> bool {
         self.store.lock().is_ok_and(|s| s.file.enabled)
+    }
+
+    pub(crate) fn allow_tailscale(&self) -> bool {
+        self.store.lock().is_ok_and(|s| s.file.allow_tailscale)
+    }
+
+    /// The addresses a phone can use now (LAN first, then Tailscale when
+    /// allowed). The listener is bound to all interfaces, so this is what
+    /// a pairing link carries.
+    pub(crate) fn routes(&self) -> Vec<String> {
+        crate::remote::listener::pair_routes(
+            crate::remote::listener::NetRoutes::detect(),
+            self.allow_tailscale(),
+        )
     }
 
     pub(crate) fn paired_device(&self) -> Option<String> {
@@ -108,7 +126,36 @@ impl AppState {
                 conn,
                 outbound,
                 device,
+                generation,
+                via_tailnet,
             } => {
+                // The listener admitted this socket under the store's lock,
+                // but the gateway may have changed since (switched off,
+                // re-paired, revoked, Tailscale disallowed). Dropping
+                // `outbound` closes the socket.
+                let (current, allow_tailscale) = self
+                    .phone
+                    .store
+                    .lock()
+                    .map(|s| (s.device_generation, s.file.allow_tailscale))
+                    .unwrap_or((u64::MAX, false));
+                if self.phone.listener.is_none()
+                    || generation != current
+                    || (via_tailnet && !allow_tailscale)
+                {
+                    return;
+                }
+                // A newer pairing kicks every socket of the older phone.
+                let stale: Vec<u64> = self
+                    .phone
+                    .conns
+                    .iter()
+                    .filter(|(_, c)| c.generation != generation)
+                    .map(|(id, _)| *id)
+                    .collect();
+                for old in stale {
+                    self.close_phone_socket(old);
+                }
                 let list = DesktopReply::Workspaces {
                     workspaces: self.remote_workspace_list(),
                 }
@@ -119,6 +166,8 @@ impl AppState {
                         PhoneConn {
                             outbound,
                             open: None,
+                            generation,
+                            via_tailnet,
                         },
                     );
                     self.push_log(format!("phone connected: {device}"));
@@ -355,6 +404,19 @@ impl AppState {
 
     pub(super) fn close_all_phone_sockets(&mut self) {
         let conns: Vec<u64> = self.phone.conns.keys().copied().collect();
+        for conn in conns {
+            self.close_phone_socket(conn);
+        }
+    }
+
+    pub(super) fn close_tailnet_phone_sockets(&mut self) {
+        let conns: Vec<u64> = self
+            .phone
+            .conns
+            .iter()
+            .filter(|(_, c)| c.via_tailnet)
+            .map(|(id, _)| *id)
+            .collect();
         for conn in conns {
             self.close_phone_socket(conn);
         }

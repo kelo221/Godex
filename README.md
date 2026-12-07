@@ -75,10 +75,10 @@ bun install --frozen-lockfile --ignore-scripts
 for p in contracts dynamic-workflow adapters shared-types core dynamic-workflow-runtime i18n telemetry bootstrap tui; do
   (cd apps/zcode-cli/packages/$p && bun run --bun build)
 done
-bun run start:gpui    # opens the repository itself as the workspace
+bun run start:gpui    # restores your own project list (bun run dev:gpui opens this repository)
 ```
 
-To open another project, run `cargo run --release --manifest-path apps/zcode-gpui/Cargo.toml -- --workspace <absolute_project_path>`. `bun run package:gpui` stages a runnable copy in `dist/zcode-gpui/`. The optional browser extension, native host and voice program have their own build steps in [apps/zcode-gpui/README.md](apps/zcode-gpui/README.md).
+To open a specific project as well, run `cargo run --release --manifest-path apps/zcode-gpui/Cargo.toml -- --workspace <absolute_project_path>`. `bun run package:gpui` stages a runnable copy in `dist/zcode-gpui/`. The optional browser extension, native host and voice program have their own build steps in [apps/zcode-gpui/README.md](apps/zcode-gpui/README.md).
 
 Models are reached through API-key providers. Add one in Settings › Model settings. Account sign-in (Zhipu account) providers are not supported.
 

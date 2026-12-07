@@ -3,12 +3,11 @@
 //! workspace through `remote::client::connect`.
 
 use crate::app::store::AppState;
-use crate::backend::workspace::{WorkspaceHandle, WorkspacePurpose};
-use crate::remote::client::{RemoteTarget, list_workspaces, pair};
-use crate::remote::handshake::RemoteWorkspace;
+use crate::remote::client::{LinkError, REPAIR_REQUIRED, RemoteTarget, list_workspaces, pair};
 use crate::remote::link::PairLink;
 use gpui::{AppContext, Context};
-use std::time::Duration;
+use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 const LINK_POLL: Duration = Duration::from_millis(500);
 const LIST_RETRY: Duration = Duration::from_secs(5);
@@ -22,6 +21,15 @@ pub(crate) struct PhoneClient {
     pub(crate) status: String,
     /// Bumped when the pairing changes, so a stale list fetch is ignored.
     generation: u64,
+    /// A list fetch (or its offline retry loop) is running.
+    pub(super) list_in_flight: bool,
+    /// When the periodic list refresh is due; `None` until a list arrived.
+    pub(super) next_refresh: Option<Instant>,
+    /// The desktop refused this pairing with `repair_required`; only a new
+    /// link fixes it, so no refresh runs (and adds failures) until then.
+    pub(super) repair_required: bool,
+    /// Workspaces the warm pass already started for this pairing.
+    pub(super) warmed: HashSet<String>,
 }
 
 pub(crate) const NOT_PAIRED: &str = "Not paired with a desktop. On the desktop, open Settings › Phone, turn it on and scan the QR code with this phone.";
@@ -52,6 +60,11 @@ impl AppState {
                     .update(cx, |state, cx| {
                         if let Some(link) = crate::remote::take_pending_link() {
                             state.pair_with_link(&link, cx);
+                        }
+                        if state.workspace_refresh_due(Instant::now())
+                            && let Some(target) = state.phone_client.target.clone()
+                        {
+                            state.fetch_remote_workspaces(target, cx);
                         }
                         for event in crate::remote::phone_files::take_events() {
                             state.handle_picker_event(event, cx);
@@ -84,7 +97,10 @@ impl AppState {
 
     fn fetch_remote_workspaces(&mut self, target: RemoteTarget, cx: &mut Context<Self>) {
         let generation = self.phone_client.generation;
-        self.phone_client.status = "connecting to desktop".into();
+        self.phone_client.list_in_flight = true;
+        if self.workspaces.is_empty() {
+            self.phone_client.status = "connecting to desktop".into();
+        }
         cx.spawn(async move |this, cx| {
             loop {
                 let request = target.clone();
@@ -99,6 +115,14 @@ impl AppState {
                         match result {
                             Ok(list) => {
                                 state.apply_remote_workspaces(&target, list, cx);
+                                false
+                            }
+                            Err(LinkError::RepairRequired) => {
+                                // Retrying would only add failures to the
+                                // desktop's rate limit; a new link fixes it.
+                                state.phone_client.list_in_flight = false;
+                                state.show_repair_required();
+                                cx.notify();
                                 false
                             }
                             Err(error) => {
@@ -131,13 +155,15 @@ impl AppState {
                 .background_spawn(async move {
                     let (target, list) = pair(&link, &device_name())?;
                     target.save()?;
-                    Ok::<_, String>((target, list))
+                    Ok::<_, LinkError>((target, list))
                 })
                 .await;
             let _ = this.update(cx, |state, cx| match result {
                 Ok((target, list)) => {
                     state.forget_remote_workspaces();
-                    state.errors.retain(|e| e != NOT_PAIRED);
+                    state
+                        .errors
+                        .retain(|e| e != NOT_PAIRED && e != REPAIR_REQUIRED);
                     state.phone_client.target = Some(target.clone());
                     state.apply_remote_workspaces(&target, list, cx);
                 }
@@ -151,9 +177,20 @@ impl AppState {
         .detach();
     }
 
+    /// The desktop knows this phone's token but has no certificate pin for
+    /// it (paired before pinning): stop reconnecting and ask for a new link.
+    fn show_repair_required(&mut self) {
+        self.phone_client.repair_required = true;
+        self.phone_client.status = "pair again".into();
+        if !self.errors.iter().any(|e| e == REPAIR_REQUIRED) {
+            self.push_error(REPAIR_REQUIRED.into());
+        }
+    }
+
     pub(crate) fn forget_desktop(&mut self, cx: &mut Context<Self>) {
         RemoteTarget::forget();
         self.forget_remote_workspaces();
+        self.errors.retain(|e| e != REPAIR_REQUIRED);
         self.phone_client.target = None;
         self.phone_client.status = "not paired".into();
         cx.notify();
@@ -161,6 +198,10 @@ impl AppState {
 
     fn forget_remote_workspaces(&mut self) {
         self.phone_client.generation += 1;
+        self.phone_client.list_in_flight = false;
+        self.phone_client.next_refresh = None;
+        self.phone_client.repair_required = false;
+        self.phone_client.warmed.clear();
         let keys: Vec<String> = self.workspaces.iter().map(|w| w.key.clone()).collect();
         for key in &keys {
             self.unload_workspace(key);
@@ -171,61 +212,30 @@ impl AppState {
         self.conversations.clear();
     }
 
-    fn apply_remote_workspaces(
-        &mut self,
-        target: &RemoteTarget,
-        list: Vec<RemoteWorkspace>,
-        cx: &mut Context<Self>,
-    ) {
-        for remote in list {
-            if self.ws(&remote.key).is_some() {
-                continue;
-            }
-            let conversation = remote.purpose == "conversation";
-            let handle = WorkspaceHandle::remote(
-                remote.key,
-                if conversation {
-                    "Tasks".into()
-                } else {
-                    remote.display
-                },
-                if conversation {
-                    WorkspacePurpose::Conversation
-                } else {
-                    WorkspacePurpose::Project
-                },
-                target.clone(),
-            );
-            if conversation {
-                self.workspaces.insert(0, handle);
-            } else {
-                self.workspaces.push(handle);
-            }
-        }
-        self.phone_client.status = format!("paired with {}", target.host);
-        if self.active_workspace.is_none() {
-            self.active_workspace = self
-                .workspaces
-                .iter()
-                .find(|w| w.purpose == WorkspacePurpose::Project)
-                .or(self.workspaces.first())
-                .map(|w| w.key.clone());
-            if let Some(key) = self.active_workspace.clone() {
-                self.spawn_workspace(&key, cx);
-            }
-        }
-        cx.notify();
-    }
-
     /// A remote workspace's desktop link dropped. It never runs out of
-    /// candidates: retry with backoff while the app is open.
-    pub(crate) fn handle_remote_exit(&mut self, ws_key: &str, cx: &mut Context<Self>) -> bool {
+    /// candidates: retry with backoff while the app is open, unless this
+    /// connection was refused with `repair_required`.
+    pub(crate) fn handle_remote_exit(
+        &mut self,
+        ws_key: &str,
+        exit: Option<crate::backend::conn::BackendExit>,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let Some(ws) = self.ws(ws_key) else {
             return false;
         };
         let was_started = ws.started;
         let attempts = ws.restart_attempts;
         self.reset_connection_state(ws_key);
+        if exit.is_some_and(|exit| exit.repair_required) {
+            if let Some(ws) = self.ws_mut(ws_key) {
+                ws.kill = None;
+                ws.status = "pair again".into();
+            }
+            self.show_repair_required();
+            cx.notify();
+            return true;
+        }
         let delay_ms = (1000u64 << attempts.min(4)).min(MAX_RECONNECT_DELAY_MS);
         let generation = match self.ws_mut(ws_key) {
             Some(ws) => {

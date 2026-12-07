@@ -20,17 +20,22 @@ pub enum ConnEvent {
     /// Diagnostics from child stderr (never parsed as protocol).
     Log(String),
     /// stdout EOF → child is gone. Carries the child's exit status when its
-    /// waiter reported one in time (`None` for remote links or no status).
+    /// waiter reported one in time (`None` for no status, and for remote
+    /// links except a `repair_required` refusal).
     Exited(Option<BackendExit>),
 }
 
-/// How a local backend child ended, from its waiter thread.
+/// How a local backend child ended, from its waiter thread, or why a remote
+/// desktop link ended when the phone must react to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BackendExit {
     /// Process exit code; `None` when the wait failed or a signal ended it.
     pub code: Option<i32>,
     /// GPUI killed it (idle unload, restart, close): not a crash.
     pub killed_by_gpui: bool,
+    /// Remote links only: the desktop answered `repair_required`, so this
+    /// connection must not be retried until the phone pairs again.
+    pub repair_required: bool,
 }
 
 /// How long stdout EOF waits for the waiter's exit status before reporting
@@ -258,6 +263,7 @@ pub fn spawn_connection(launch: &BackendLaunch, workspace: &Path) -> std::io::Re
             let _ = exit_tx.send(BackendExit {
                 code: status.and_then(|s| s.code()),
                 killed_by_gpui: killed,
+                repair_required: false,
             });
         });
     }
@@ -283,6 +289,7 @@ pub fn spawn_connection(launch: &BackendLaunch, workspace: &Path) -> std::io::Re
                         let _ = exit_tx.send(BackendExit {
                             code: status.code(),
                             killed_by_gpui: killed,
+                            repair_required: false,
                         });
                         break;
                     }
@@ -292,6 +299,7 @@ pub fn spawn_connection(launch: &BackendLaunch, workspace: &Path) -> std::io::Re
                         let _ = exit_tx.send(BackendExit {
                             code: None,
                             killed_by_gpui: killed,
+                            repair_required: false,
                         });
                         break;
                     }

@@ -1,5 +1,6 @@
 //! Settings › Phone (REMOTE_CONTROL.md, LAN slice). On the desktop: the
-//! gateway switch, pairing link with QR code, paired phone and Revoke. On
+//! gateway switch, the Tailscale switch, pairing link with QR code, paired
+//! phone and Revoke. On
 //! the phone build: the paired desktop, pairing from the clipboard, Forget.
 
 use crate::app::root::RootView;
@@ -53,6 +54,11 @@ impl RootView {
         let gateway = &state.phone;
         let enabled = gateway.enabled();
         let address = gateway.address();
+        let allow_tailscale = gateway.allow_tailscale();
+        // One address lookup per render.
+        let net = crate::remote::listener::NetRoutes::detect();
+        let routes = crate::remote::listener::pair_routes(net, allow_tailscale);
+        let tailnet = net.tailnet;
         let device = gateway.paired_device();
         let connected = gateway.connected_sockets();
         let link = gateway.link.clone();
@@ -63,9 +69,26 @@ impl RootView {
                 entity.update(cx, |s, cx| s.set_phone_gateway_enabled(enabled, cx));
             });
         let status = match (enabled, address) {
-            (_, Some(addr)) => addr.to_string(),
+            (_, Some(_)) if routes.is_empty() => {
+                label("No network address", "未找到网络地址").into()
+            }
+            (_, Some(addr)) => routes
+                .iter()
+                .map(|host| format!("{host}:{}", addr.port()))
+                .collect::<Vec<_>>()
+                .join(", "),
             (true, None) => label("Not listening", "未在监听").into(),
             (false, None) => label("Off", "已关闭").into(),
+        };
+        let tailscale_entity = self.state.clone();
+        let tailscale_switch = Switch::new("settings-phone-tailscale", allow_tailscale).on_change(
+            move |allow, _, cx| {
+                tailscale_entity.update(cx, |s, cx| s.set_phone_allow_tailscale(allow, cx));
+            },
+        );
+        let tailscale_status = match tailnet {
+            Some(ip) => format!("{} {ip}", label("Tailscale address", "Tailscale 地址")),
+            None => label("Tailscale not detected", "未检测到 Tailscale").to_string(),
         };
         let revoke = Button::new("settings-phone-revoke", label("Revoke", "撤销"))
             .disabled(device.is_none())
@@ -87,6 +110,12 @@ impl RootView {
                 None,
                 div().text_color(theme.subtle).child(status),
                 ControlWidth::Wide,
+            ),
+            settings_row(
+                label("Allow over Tailscale", "允许通过 Tailscale 连接"),
+                Some(tailscale_status.into()),
+                div().child(tailscale_switch),
+                ControlWidth::Default,
             ),
             settings_row(
                 label("Paired phone", "已配对手机"),

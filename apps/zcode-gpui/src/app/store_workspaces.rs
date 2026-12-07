@@ -76,6 +76,20 @@ impl AppState {
                 }
             }
         }
+        self.drop_workspace(key);
+        crate::shared::preferences::Preferences::enqueue(
+            crate::shared::preferences::PreferenceChange::RemoveProject(key.to_string()),
+            cx,
+        );
+        self.push_log(format!("removed project {key}"));
+        cx.notify();
+        true
+    }
+
+    /// Stop the workspace's agent (or phone socket) and drop it with every
+    /// local mirror of its sessions. Writes no preference: the desktop's
+    /// removal adds that, the phone's list reconcile must not.
+    pub(crate) fn drop_workspace(&mut self, key: &str) {
         self.unload_workspace(key);
         let session_ids: Vec<String> = self
             .ws(key)
@@ -92,13 +106,6 @@ impl AppState {
         self.child_owner.retain(|_, (ws_key, _)| ws_key != key);
         self.workspace_configs.remove(key);
         self.workspaces.retain(|w| w.key != key);
-        crate::shared::preferences::Preferences::enqueue(
-            crate::shared::preferences::PreferenceChange::RemoveProject(key.to_string()),
-            cx,
-        );
-        self.push_log(format!("removed project {key}"));
-        cx.notify();
-        true
     }
 }
 

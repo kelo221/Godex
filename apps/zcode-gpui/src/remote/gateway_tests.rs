@@ -3,7 +3,7 @@
 
 use crate::app::store::AppState;
 use crate::backend::launcher::ConnEvent;
-use crate::remote::listener::{GatewayEvent, PhoneOutbound};
+use crate::remote::listener::{GatewayEvent, ListenerHandle, PhoneOutbound};
 use gpui::{AppContext, Entity, TestAppContext};
 use serde_json::{Value, json};
 use std::sync::mpsc::Receiver;
@@ -23,8 +23,38 @@ fn drain(rx: &Receiver<String>) -> Vec<Value> {
 
 /// A started workspace whose CLI stdin is `cli`, plus an authenticated
 /// phone socket (conn 1) that has opened it.
-fn rig(cx: &mut TestAppContext) -> Rig {
+/// A gateway with a (socketless) listener, as when the switch is on.
+fn listening(cx: &mut TestAppContext) -> Entity<AppState> {
     let state = cx.new(AppState::for_test);
+    state.update(cx, |s, _| {
+        s.phone.listener = Some(ListenerHandle::detached())
+    });
+    state
+}
+
+fn authed(conn: u64, outbound: PhoneOutbound, generation: u64, via_tailnet: bool) -> GatewayEvent {
+    GatewayEvent::Authed {
+        conn,
+        outbound,
+        device: "Pixel".into(),
+        generation,
+        via_tailnet,
+    }
+}
+
+/// Pair a phone in the store, as the listener would: bumps the generation.
+fn pair_in_store(state: &Entity<AppState>, cx: &mut TestAppContext) -> u64 {
+    state.update(cx, |s, _| {
+        let mut store = s.phone.store.lock().unwrap();
+        let now = std::time::Instant::now();
+        let token = store.issue_pairing_token(now);
+        store.pair(&token, "Pixel", "aa", now).unwrap();
+        store.device_generation
+    })
+}
+
+fn rig(cx: &mut TestAppContext) -> Rig {
+    let state = listening(cx);
     let (cli_tx, cli) = std::sync::mpsc::channel();
     let (outbound, phone, _queued) = PhoneOutbound::new();
     let key = state.update(cx, |s, cx| {
@@ -33,14 +63,7 @@ fn rig(cx: &mut TestAppContext) -> Rig {
         ws.started = true;
         ws.pumping = true;
         let key = ws.key.clone();
-        s.handle_gateway_event(
-            GatewayEvent::Authed {
-                conn: 1,
-                outbound,
-                device: "Pixel".into(),
-            },
-            cx,
-        );
+        s.handle_gateway_event(authed(1, outbound, 0, false), cx);
         let open = json!({"type": "open", "workspaceKey": key}).to_string();
         s.handle_gateway_event(
             GatewayEvent::Line {
@@ -194,17 +217,10 @@ fn cli_teardown_closes_phone_sockets(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn opening_an_unknown_workspace_is_refused(cx: &mut TestAppContext) {
-    let state = cx.new(AppState::for_test);
+    let state = listening(cx);
     let (outbound, phone, _queued) = PhoneOutbound::new();
     state.update(cx, |s, cx| {
-        s.handle_gateway_event(
-            GatewayEvent::Authed {
-                conn: 9,
-                outbound,
-                device: "Pixel".into(),
-            },
-            cx,
-        );
+        s.handle_gateway_event(authed(9, outbound, 0, false), cx);
         let open = json!({"type": "open", "workspaceKey": "C:\\nope"}).to_string();
         s.handle_gateway_event(
             GatewayEvent::Line {
@@ -236,4 +252,79 @@ fn early_catalog_probe_waits_for_the_desktop_catalog(cx: &mut TestAppContext) {
     let replies = drain(&rig.phone);
     assert_eq!(replies[0]["id"], json!(6));
     assert_eq!(replies[0]["result"]["settings"]["models"], json!(["m"]));
+}
+
+fn is_closed(rx: &Receiver<String>) -> bool {
+    loop {
+        match rx.try_recv() {
+            Ok(_) => continue,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => return true,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+        }
+    }
+}
+
+#[gpui::test]
+fn re_pairing_closes_the_older_phones_open_socket(cx: &mut TestAppContext) {
+    let rig = rig(cx);
+    let generation = pair_in_store(&rig.state, cx);
+    let (outbound, new_phone, _queued) = PhoneOutbound::new();
+    rig.state.update(cx, |s, cx| {
+        s.handle_gateway_event(authed(2, outbound, generation, false), cx);
+        assert!(!s.phone.conns.contains_key(&1), "old phone kicked");
+        assert!(s.phone.conns.contains_key(&2));
+    });
+    assert!(is_closed(&rig.phone));
+    assert_eq!(drain(&new_phone)[0]["type"], json!("workspaces"));
+    let released = drain(&rig.cli);
+    assert_eq!(released[0]["params"]["state"], json!("closed"));
+}
+
+#[gpui::test]
+fn a_stale_generation_admission_is_dropped(cx: &mut TestAppContext) {
+    let state = listening(cx);
+    let old = state.read_with(cx, |s, _| s.phone.store.lock().unwrap().device_generation);
+    pair_in_store(&state, cx);
+    let (outbound, phone, _queued) = PhoneOutbound::new();
+    state.update(cx, |s, cx| {
+        s.handle_gateway_event(authed(3, outbound, old, false), cx);
+        assert!(s.phone.conns.is_empty());
+    });
+    assert!(is_closed(&phone), "dropping outbound closes the socket");
+}
+
+#[gpui::test]
+fn an_admission_after_the_listener_stopped_is_dropped(cx: &mut TestAppContext) {
+    let state = cx.new(AppState::for_test);
+    let (outbound, phone, _queued) = PhoneOutbound::new();
+    state.update(cx, |s, cx| {
+        s.handle_gateway_event(authed(4, outbound, 0, false), cx);
+        assert!(s.phone.conns.is_empty());
+    });
+    assert!(is_closed(&phone));
+}
+
+#[gpui::test]
+fn tailnet_sockets_need_tailscale_allowed(cx: &mut TestAppContext) {
+    let state = listening(cx);
+    let (in_flight, in_flight_rx, _queued) = PhoneOutbound::new();
+    state.update(cx, |s, cx| {
+        s.handle_gateway_event(authed(5, in_flight, 0, true), cx);
+        assert!(s.phone.conns.is_empty(), "admitted while allowed, now off");
+    });
+    assert!(is_closed(&in_flight_rx));
+
+    let (tailnet, tailnet_rx, _queued) = PhoneOutbound::new();
+    let (lan, lan_rx, _queued) = PhoneOutbound::new();
+    state.update(cx, |s, cx| {
+        s.set_phone_allow_tailscale(true, cx);
+        s.handle_gateway_event(authed(6, tailnet, 0, true), cx);
+        s.handle_gateway_event(authed(7, lan, 0, false), cx);
+        assert_eq!(s.phone.conns.len(), 2);
+        s.set_phone_allow_tailscale(false, cx);
+        assert!(!s.phone.conns.contains_key(&6), "tailnet socket closed");
+        assert!(s.phone.conns.contains_key(&7), "LAN socket stays");
+    });
+    assert!(is_closed(&tailnet_rx));
+    assert!(!is_closed(&lan_rx));
 }
