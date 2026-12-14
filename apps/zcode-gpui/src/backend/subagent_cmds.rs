@@ -17,7 +17,9 @@ impl AppState {
         let Some((key, sid)) = self.active_ws_key().zip(self.active.clone()) else {
             return;
         };
-        if self.is_read_only_view() {
+        // 智能体面板每次渲染都会查询目录。原生线程没有 CLI 的父会话记录，
+        // 必须在创建缓存和登记 pending 之前排除，否则会报 Session not found。
+        if self.is_read_only_view() || super::commands::is_native_id(&sid) {
             return;
         }
         let revision = self
@@ -69,7 +71,11 @@ impl AppState {
         let Some(key) = self.active_ws_key() else {
             return;
         };
-        if self.is_read_only_view() || child_sid.trim().is_empty() {
+        if self.is_read_only_view()
+            || self.native_composer()
+            || child_sid.trim().is_empty()
+            || super::commands::is_native_id(child_sid)
+        {
             return;
         }
         let Some(ws) = self.ws_mut(&key) else {

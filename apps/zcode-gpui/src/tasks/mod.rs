@@ -21,6 +21,10 @@ pub(crate) struct Task {
     pub text: String,
     pub done: bool,
     pub active: bool,
+    #[serde(default)]
+    pub awaiting: bool,
+    #[serde(default)]
+    pub proof: Option<String>,
     pub owner: Option<String>,
     override_status: bool,
     origin: Option<String>,
@@ -31,6 +35,8 @@ pub(crate) struct Board {
     pub items: Vec<Task>,
     pub collapsed: bool,
     pub needs_review: bool,
+    #[serde(default)]
+    pub verification: bool,
     removed: BTreeSet<String>,
     updated_at: i64,
 }
@@ -41,6 +47,7 @@ impl Default for Board {
             items: Vec::new(),
             collapsed: true,
             needs_review: false,
+            verification: false,
             removed: BTreeSet::new(),
             updated_at: 0,
         }
@@ -58,6 +65,7 @@ pub(crate) enum Action {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Update {
+    verification: bool,
     steps: Vec<Step>,
     child: Option<(String, String)>,
     timestamp: i64,
@@ -83,6 +91,35 @@ fn normalized(text: &str) -> String {
 }
 
 impl Board {
+    // 原生 TodoWrite、手动编辑和核验都写入同一看板；只在渲染时投影，不回写旧会话计划。
+    pub(crate) fn review_plan(&self) -> Option<crate::conversation::turn_meta::PlanState> {
+        use crate::conversation::turn_meta::{PlanItem, PlanState};
+        if self.items.is_empty() {
+            return None;
+        }
+        Some(PlanState {
+            updated_at: self.updated_at,
+            items: self
+                .items
+                .iter()
+                .map(|t| PlanItem {
+                    id: t.id.clone(),
+                    content: t.text.clone(),
+                    status: if t.done {
+                        "completed"
+                    } else if t.awaiting {
+                        "needs_check"
+                    } else if t.active {
+                        "inProgress"
+                    } else {
+                        "pending"
+                    }
+                    .into(),
+                })
+                .collect(),
+        })
+    }
+
     fn edit(&mut self, action: Action) {
         let index = |id: &str| self.items.iter().position(|t| t.id == id);
         match action {
@@ -93,6 +130,8 @@ impl Board {
                     text: text.trim().into(),
                     done: false,
                     active: false,
+                    awaiting: false,
+                    proof: None,
                     owner: None,
                     override_status: false,
                     origin: None,
@@ -100,7 +139,14 @@ impl Board {
             }
             Action::Edit(id, text) if !text.trim().is_empty() => {
                 if let Some(i) = index(&id) {
-                    self.items[i].text = text.trim().into();
+                    let task = &mut self.items[i];
+                    if task.text != text.trim() {
+                        if task.proof.take().is_some() {
+                            task.done = false;
+                        }
+                        task.awaiting = false;
+                        task.text = text.trim().into();
+                    }
                 }
             }
             Action::Remove(id) => {
@@ -123,6 +169,8 @@ impl Board {
                     let task = &mut self.items[i];
                     task.done = !task.done;
                     task.override_status = true;
+                    task.proof = None;
+                    task.awaiting = false;
                     task.active = false;
                 }
             }
@@ -131,7 +179,32 @@ impl Board {
         self.needs_review &= self.items.iter().any(|t| !t.done);
     }
 
+    fn verify(&mut self, proof: &std::collections::BTreeMap<String, String>) -> bool {
+        let open = self
+            .items
+            .iter()
+            .filter(|t| !t.done && t.owner.is_none() && t.origin.is_some());
+        if proof.is_empty()
+            || open.clone().count() != proof.len()
+            || open
+                .clone()
+                .any(|t| t.override_status || !t.awaiting || !proof.contains_key(&t.id))
+        {
+            return false;
+        }
+        for task in &mut self.items {
+            if let Some(note) = proof.get(&task.id) {
+                task.proof = Some(note.clone());
+                task.done = true;
+                task.active = false;
+                task.awaiting = false;
+            }
+        }
+        true
+    }
+
     fn update(&mut self, update: &Update) {
+        self.verification |= update.verification;
         if update.started {
             self.needs_review = false
         }
@@ -177,6 +250,8 @@ impl Board {
                         text,
                         done: false,
                         active: false,
+                        awaiting: false,
+                        proof: None,
                         owner: update.child.as_ref().map(|(_, name)| name.clone()),
                         override_status: false,
                         origin: None,
@@ -186,7 +261,11 @@ impl Board {
                 let task = &mut self.items[i];
                 task.origin = Some(origin);
                 if !task.override_status && !task.done {
-                    task.done = step.status == StepStatus::Completed;
+                    // 已报告完成的步骤先等待本轮核验，不能将模型状态直接作为验证结果。
+                    task.awaiting = self.verification
+                        && update.child.is_none()
+                        && step.status == StepStatus::Completed;
+                    task.done = !task.awaiting && step.status == StepStatus::Completed;
                     task.active = !update.ended && step.status == StepStatus::InProgress;
                 }
             }
@@ -198,10 +277,22 @@ impl Board {
     /// The V4 context contract keeps UI data separate from user-authored text.
     /// No commands, roles, instructions or synthetic turns are emitted here.
     fn attach(&self, payload: &mut Value) {
+        let Some(state) = self.remaining_state() else {
+            return;
+        };
+        let snapshot = json!({"path":"/godex/tasks.html","state":state});
+        Self::append_snapshot(payload, snapshot);
+    }
+
+    pub(crate) fn native_context(&self) -> Option<String> {
+        self.remaining_state().map(|state| state.to_string())
+    }
+
+    fn remaining_state(&self) -> Option<Value> {
         let open = self.items.iter().filter(|t| !t.done);
         let count = open.clone().count();
         if count == 0 {
-            return;
+            return None;
         }
         let mut remaining = Vec::new();
         let mut bytes = 0;
@@ -214,8 +305,10 @@ impl Board {
             }
             remaining.push(item);
         }
-        let snapshot = json!({"path":"/godex/tasks.html","state":{
-            "openCount":count,"remaining":remaining,"reviewBeforeCompletion":true}});
+        Some(json!({"openCount":count,"remaining":remaining,"reviewBeforeCompletion":true}))
+    }
+
+    fn append_snapshot(payload: &mut Value, snapshot: Value) {
         let Some(entries) = payload.as_object_mut().and_then(|o| {
             o.entry("genUiContext")
                 .or_insert_with(|| json!([]))
@@ -231,5 +324,11 @@ impl Board {
         {
             entries.push(snapshot)
         }
+    }
+}
+
+impl Task {
+    fn requires_review(&self) -> bool {
+        !self.done && self.owner.is_none() && self.origin.is_some()
     }
 }

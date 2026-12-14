@@ -85,6 +85,7 @@ impl AppState {
                 {
                     self.reconcile_workflow_settings(&key, sid, kind == "snapshot");
                     self.reconcile_plan_override(sid, plan_before);
+                    self.reconcile_followup_mode(sid, cx);
                     #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
                     self.task_frame(&key, sid, &frame.payload, was_running, cx);
                 }

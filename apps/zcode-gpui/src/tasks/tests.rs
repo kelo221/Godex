@@ -139,3 +139,51 @@ fn reminder_is_bounded_and_only_for_open_items() {
     b.attach(&mut payload);
     assert!(payload.get("genUiContext").is_none());
 }
+
+#[test]
+fn completion_is_provisional_until_the_board_accepts_real_checks() {
+    let mut b = Board::default();
+    b.update(&Update {
+        verification: true,
+        steps: vec![step("First", "completed"), step("Second", "inProgress")],
+        ..Default::default()
+    });
+    assert!(b.verification && b.items[0].awaiting && !b.items[0].done);
+    let mut proof = std::collections::BTreeMap::new();
+    proof.insert(b.items[0].id.clone(), "Checked first".to_owned());
+    assert!(!b.verify(&proof));
+    assert!(!b.items[0].done);
+    proof.insert(b.items[1].id.clone(), "Checked second".to_owned());
+    assert!(!b.verify(&proof));
+    b.update(&plan(vec![step("Second", "completed")]));
+    assert!(b.verify(&proof));
+    assert!(b.items.iter().all(|t| t.done && t.proof.is_some()));
+    b.edit(Action::Edit(b.items[0].id.clone(), "Different".into()));
+    assert!(!b.items[0].done && b.items[0].proof.is_none());
+    let old: Board = serde_json::from_value(
+        json!({"items":[],"collapsed":true,"needs_review":false,"removed":[],"updated_at":0}),
+    )
+    .unwrap();
+    assert!(!old.verification);
+}
+
+#[test]
+fn review_progress_tracks_board_edits_and_pending_checks() {
+    let mut b = Board::default();
+    assert!(b.review_plan().is_none());
+    b.update(&Update {
+        verification: true,
+        ..plan(vec![
+            step("Build", "completed"),
+            step("Check", "inProgress"),
+            step("Ship", "pending"),
+        ])
+    });
+    let view = b.review_plan().unwrap();
+    assert_eq!(view.completed_count(), 0);
+    assert_eq!(view.items[0].status, "needs_check");
+    assert_eq!(view.items[1].status, "inProgress");
+    assert_eq!(view.items[2].status, "pending");
+    b.edit(Action::Toggle(b.items[2].id.clone()));
+    assert_eq!(b.review_plan().unwrap().completed_count(), 1);
+}

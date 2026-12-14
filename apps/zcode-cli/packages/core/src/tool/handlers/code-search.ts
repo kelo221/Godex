@@ -8,17 +8,19 @@ import {
   CODE_SEARCH_DEFAULT_MAX_RESULTS,
   CodeSearchOutputJsonSchema,
   CodeSearchOutputSchema,
+  type CodeSearchOutput,
   FIND_FILES_TOOL_NAME,
   FindFilesInputJsonSchema,
   FindFilesInputSchema,
   SEARCH_CODE_TOOL_NAME,
   SearchCodeInputJsonSchema,
   SearchCodeInputSchema,
-  type CodeSearchFindResult,
-  type CodeSearchOutcome,
-  type CodeSearchOutput,
-  type CodeSearchTextResult,
-  type ModelMessageContent,
+} from "@zcode/contracts/code-search";
+import type {
+  CodeSearchFindResult,
+  CodeSearchOutcome,
+  CodeSearchTextResult,
+  ModelMessageContent,
 } from "@zcode/contracts";
 import type { ToolEntry, ToolHandler, ToolHandlerFailure } from "../types.js";
 

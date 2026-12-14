@@ -56,10 +56,18 @@ pub(crate) fn attachment_images(session: &str, attachments: &[AttachmentRef]) ->
     attachments
         .iter()
         .filter(|a| is_image(a))
-        .map(|a| ImageRef::Attachment {
-            session: session.to_string(),
-            reference: a.preview_ref.clone().unwrap_or_else(|| a.reference.clone()),
-            mime: a.mime.clone(),
+        .map(|a| {
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            if crate::app::native_chat::is_native_id(session)
+                && std::path::Path::new(&a.reference).is_absolute()
+            {
+                return ImageRef::File(a.reference.clone().into());
+            }
+            ImageRef::Attachment {
+                session: session.to_string(),
+                reference: a.preview_ref.clone().unwrap_or_else(|| a.reference.clone()),
+                mime: a.mime.clone(),
+            }
         })
         .collect()
 }
@@ -261,6 +269,17 @@ mod tests {
             bytes: 1,
             preview_ref: preview.map(Into::into),
         }
+    }
+
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    #[test]
+    fn native_image_reads_the_local_file() {
+        let path = std::env::temp_dir().join("photo.png");
+        let a = attachment(&path.to_string_lossy(), "image/png", None);
+        assert_eq!(
+            attachment_images("godex-codex:test", &[a]),
+            vec![ImageRef::File(path)]
+        );
     }
 
     #[test]

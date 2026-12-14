@@ -1,8 +1,11 @@
 # Godex desktop
 
 The opt-in [Godex desktop preview](../../docs/superpowers/godex-preview-test.md)
-adds native Codex account and usage checks, a revised composer and a dedicated
-Agents tab. Conversations still use the legacy GCode backend during migration.
+adds ChatGPT sign-in, native Codex models and reasoning levels, usage checks
+and text chats with a separate read-only Plan toggle. New Codex chats use
+**Ask for approval** by default and support read-only explorers. [Antigravity](../../README.md#antigravity) provides
+optional direct chats, parallel explorers and Codex delegation via the installed agy CLI.
+Existing GCode conversations use the legacy backend.
 Follow the [preview setup](../../README.md#run-the-preview-from-source) to
 initialize the Codex submodule, build the private server and sign in.
 

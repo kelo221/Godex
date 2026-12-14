@@ -154,6 +154,7 @@ fn command_label(ctype: &str) -> &str {
         "resolveInteraction" => "Answer",
         "switchModelConfig" => "Model switch",
         "switchCollaborationMode" => "Mode switch",
+        "setFollowupMode" => "Follow-up mode",
         other => other,
     }
 }
@@ -163,6 +164,9 @@ impl AppState {
     /// mirrored conversation; there is no fallback revision, because a guessed
     /// base can only ever come back `stale`.
     pub(crate) fn send_session_command(&mut self, ws_key: &str, ctx: CommandCtx) -> bool {
+        if super::commands::is_native_id(&ctx.sid) {
+            return false;
+        }
         let mirrored = self
             .conversations
             .get(&ctx.sid)
@@ -201,6 +205,9 @@ impl AppState {
     /// Row-targeting commands need the snapshot's `logEpoch`; without it the
     /// action is unavailable rather than sent with a guessed epoch.
     pub(crate) fn row_epoch(&mut self, sid: &str) -> Option<String> {
+        if super::commands::is_native_id(sid) {
+            return None;
+        }
         let epoch = self
             .conversations
             .get(sid)
@@ -255,10 +262,16 @@ impl AppState {
                 );
                 // 有明确补救的 reasonCode（模型不可用、子代理停止被拒）显示说明，原始行进日志。
                 let banner = crate::backend::ack_reasons::ack_reason_banner(ack);
-                if banner.is_some() {
-                    self.push_log(raw.clone());
+                if ctx.ctype == "setFollowupMode" {
+                    // 跟进模式由偏好在后台写入（followup_sync.rs），用户没有操作，失败只记日志；
+                    // 下一次运行会再试一次。
+                    self.push_log(raw);
+                } else {
+                    if banner.is_some() {
+                        self.push_log(raw.clone());
+                    }
+                    self.push_error(banner.unwrap_or(raw));
                 }
-                self.push_error(banner.unwrap_or(raw));
                 self.rollback_command(ws_key, &ctx);
             }
         }

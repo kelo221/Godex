@@ -16,11 +16,26 @@ impl AppState {
         if self.active_ws_key().as_deref() != Some(key) {
             return;
         }
+        let Some(ws) = self.ws(key) else { return };
+        if ws.saved_workflow_form.scope != scope
+            || ws.saved_workflow_form.selected.as_deref() != Some(name)
+        {
+            return;
+        }
+        self.request_workflow_history(key, scope, name, refresh, cx);
+    }
+
+    pub(crate) fn request_workflow_history(
+        &mut self,
+        key: &str,
+        scope: &str,
+        name: &str,
+        refresh: bool,
+        cx: &mut Context<Self>,
+    ) {
         let Some(ws) = self.ws_mut(key) else { return };
         if !ws.started
             || ws.inbound.is_none()
-            || ws.saved_workflow_form.scope != scope
-            || ws.saved_workflow_form.selected.as_deref() != Some(name)
             || !ws
                 .saved_workflows
                 .get(scope)

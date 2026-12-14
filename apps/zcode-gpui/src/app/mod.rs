@@ -43,6 +43,10 @@ mod memory_actions;
 mod memory_view;
 pub(crate) mod mobile_agents;
 pub(crate) mod mobile_shell;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+pub(crate) mod native_chat;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+pub(crate) mod native_models;
 pub(crate) mod navigation;
 pub(crate) mod os_lifecycle;
 pub(crate) mod parts;
@@ -102,6 +106,9 @@ mod settings_code_search;
 #[cfg(test)]
 mod settings_code_search_tests;
 mod settings_codemode;
+mod settings_followup;
+#[cfg(test)]
+mod settings_followup_tests;
 #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
 pub(crate) mod settings_godex;
 #[cfg(test)]

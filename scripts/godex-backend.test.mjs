@@ -81,3 +81,80 @@ test("bundle includes standalone servers and Windows sandbox helpers without eit
   assert.ok(buildArgs("win32", false).includes("--locked"));
   assert.ok(buildArgs("win32", true).includes("release"));
 });
+
+test("release stamping is scoped to the pinned source and local packages", async () => {
+  const { stampVersion } = await import("./godex-backend.mjs");
+  const { revision } = await verifySource();
+  assert.match(stampVersion('version = "0.0.0"', revision), /^version = "0\.177\.4.*"$/);
+  assert.throws(() => stampVersion('version = "0.0.0"', "unknown"));
+  assert.throws(() => stampVersion('version = "1.0.0"', revision));
+});
+
+test("native FFF indexes only the selected directory and validates tool inputs", async () => {
+  const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = await mkdtemp(join(tmpdir(), "godex-fff-"));
+  try {
+    await writeFile(join(root, "alpha.rs"), "fn needle_one() {}\n");
+    await writeFile(join(root, "beta.rs"), "fn needle_two() {}\n");
+    const { openSearch } = await import("./godex-fff.mjs");
+    const engine = await openSearch(root);
+    try {
+      await writeFile(join(root, "bad.json"), "{");
+      const diag = await engine.call("Diagnostics", { paths: ["bad.json"] });
+      assert.ok(diag.ok && diag.text.includes('"errorCount":1'));
+      assert.equal((await engine.call("Diagnostics", { paths: ["../bad.json"] })).ok, false);
+      assert.equal(
+        (await engine.call("Diagnostics", { paths: ["alpha.rs"], full: true })).ok,
+        false,
+      );
+      const first = await engine.call("FindFiles", { query: ".rs", maxResults: 1 });
+      assert.ok(first.ok);
+      const cursor = first.text.match(/cursor: (\S+)/)?.[1];
+      assert.ok(cursor);
+      const second = await engine.call("FindFiles", { query: ".rs", maxResults: 1, cursor });
+      assert.ok(second.ok && first.text !== second.text);
+      assert.match(first.text + second.text, /alpha.rs/);
+      assert.match(first.text + second.text, /beta.rs/);
+      const constrained = await engine.call("SearchCode", {
+        patterns: ["needle_one", "needle_two"],
+        constraints: "*.rs",
+        output_mode: "files_with_matches",
+      });
+      assert.match(constrained.text, /alpha.rs/);
+      assert.match(constrained.text, /beta.rs/);
+      const hit = await engine.call("SearchCode", { query: "needle_one" });
+      assert.match(hit.text, /alpha.rs/);
+      assert.match(hit.text, /needle_one/);
+      assert.doesNotMatch(hit.text, /needle_two/);
+      assert.equal((await engine.call("SearchCode", { query: "x", patterns: ["y"] })).ok, false);
+      assert.equal((await engine.call("FindFiles", { query: "x", root: ".." })).ok, false);
+      assert.equal((await engine.call("Bash", {})).ok, false);
+    } finally {
+      engine.close();
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("Rust analyzer selection preserves working servers and accepts only absolute fallback paths", async () => {
+  const { rustAnalyzer } = await import("./godex-diagnostics.mjs");
+  assert.equal(await rustAnalyzer(async () => ({ stdout: "ready" })), undefined);
+  assert.equal(
+    await rustAnalyzer(async (command) => {
+      if (command === "rust-analyzer") throw Error();
+      return { stdout: "relative" };
+    }),
+    undefined,
+  );
+  const exe = (await import("node:path")).join(process.cwd(), "rust-analyzer");
+  assert.equal(
+    await rustAnalyzer(async (command) => {
+      if (command === "rust-analyzer") throw Error();
+      return { stdout: exe };
+    }),
+    exe,
+  );
+});

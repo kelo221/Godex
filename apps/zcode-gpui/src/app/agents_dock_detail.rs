@@ -7,6 +7,7 @@ impl RootView {
         agent: &Agent,
         cx: &mut Context<Self>,
     ) -> Div {
+        let native = crate::app::native_chat::is_native_id(&agent.parent);
         let owner = workspace.to_owned();
         let parent = agent.parent.clone();
         let child = agent.child.clone();
@@ -16,8 +17,12 @@ impl RootView {
                 this.agent_dock.back();
                 cx.notify();
             }));
+        let row = agent.native_row;
         let open = action("agent-transcript", label("Open transcript", "打开对话")).on_click(
             cx.listener(move |this, _, window, cx| {
+                if let Some(row) = row {
+                    return this.open_native_worker(&owner, &parent, row, window, cx);
+                }
                 this.open_child_conversation(&owner, &parent, &child, window, cx)
             }),
         );
@@ -50,12 +55,57 @@ impl RootView {
                     .child(heading(agent.role.clone()).flex_1().min_w_0().truncate())
                     .child(status(agent)),
             )
-            .child(
-                div()
-                    .text_size(px(ui_size(15.)))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(agent.title.clone()),
-            );
+            .when(!native, |el| {
+                el.child(
+                    div()
+                        .text_size(px(ui_size(15.)))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(agent.title.clone()),
+                )
+            });
+        if native {
+            if let Some(row) = agent.native_row
+                && let Some(c) = self.state.read(cx).conversations.get(&agent.parent)
+            {
+                if agent.live()
+                    && let Some(crate::conversation::model::Row::Subagent {
+                        started_at: Some(start),
+                        ..
+                    }) = c.rows.get(&row)
+                {
+                    let elapsed = crate::shared::local_time::now_ms().saturating_sub(*start);
+                    detail = detail.child(crate::conversation::turn_meta::format_duration(elapsed));
+                }
+                if let Some(progress) = c.worker_progress.get(&row) {
+                    if !progress.activity.is_empty() {
+                        detail = detail.child(heading(label("Activity", "活动"))).child(
+                            div()
+                                .text_color(rgb(MUTED))
+                                .child(progress.activity_lines().join("\n")),
+                        );
+                    }
+                    if !progress.reply.is_empty() {
+                        detail = detail.child(heading(label("Response", "回复"))).child(
+                            crate::shared::selectable::SelectableText::new(
+                                gpui::ElementId::NamedInteger("worker-response".into(), row),
+                                crate::shared::redact::scrub(&progress.reply),
+                            ),
+                        );
+                    }
+                    if let Some(id) = progress.handle.clone() {
+                        detail = detail.child(self.agent_id_copy_chip(&id, cx));
+                    }
+                } else if agent.live() {
+                    detail = detail.child(label("Waiting for the first update…", "等待首次更新…"));
+                }
+            }
+            if let Some(task) = &agent.summary {
+                detail = detail
+                    .child(heading(label("Task", "任务")))
+                    .child(task.clone());
+            }
+            return detail;
+        }
         for (name, value) in [
             (
                 label("Selected model", "所选模型"),

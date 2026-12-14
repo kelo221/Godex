@@ -63,6 +63,11 @@ impl crate::app::root::RootView {
                 created_at,
             } => {
                 let streaming = state == "streaming";
+                #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                let proposal =
+                    entity_id.starts_with("godex-proposal-") && self.state.read(cx).native_chat();
+                #[cfg(not(all(feature = "godex-preview", not(target_os = "android"))))]
+                let proposal = false;
                 crate::shared::markdown::file_exists::set_root(self.active_workspace_path(cx));
                 let can_retry = *can_retry && !streaming && row_actions;
                 let text = crate::transcript::tagged_text::remaining_items_as_markdown(text);
@@ -85,10 +90,23 @@ impl crate::app::root::RootView {
                         .gap_1()
                         .text_size(px(ui_size(14.)))
                         .text_color(rgb(TEXT))
+                        .when(proposal, |el| {
+                            el.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(rgb(crate::shared::theme::MUTED))
+                                    .child(crate::shared::i18n::label("Proposed plan", "建议计划")),
+                            )
+                        })
                         .child(crate::shared::markdown::render_markdown(
                             text, *row_id, streaming,
                         ))
                         .children(images)
+                        .when(proposal && !streaming, |el| {
+                            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                            let el = el.children(self.proposal_actions(*row_id, cx));
+                            el
+                        })
                         .when(!streaming && !text.is_empty(), |el| {
                             el.child(
                                 div()
@@ -190,5 +208,47 @@ impl crate::app::root::RootView {
             }
             Row::Other => None,
         }
+    }
+}
+
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+impl crate::app::root::RootView {
+    fn proposal_actions(&self, row: u64, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::shared::i18n::label;
+        use ely_gpui_component::buttons::{Button, ButtonVariant};
+        use gpui::ElementId;
+        let target = self.state.read(cx).proposal_target(row)?;
+        let stay = target.clone();
+        let state = self.state.clone();
+        let other = state.clone();
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_2()
+                .py_2()
+                .child(
+                    Button::new(
+                        ElementId::NamedInteger("implement-proposal".into(), row),
+                        label("Approve and implement", "批准并执行"),
+                    )
+                    .variant(ButtonVariant::Primary)
+                    .on_click(move |_, _, cx| {
+                        state.update(cx, |s, cx| s.decide_proposal(&target, true, cx))
+                    }),
+                )
+                .child(
+                    Button::new(
+                        ElementId::NamedInteger("stay-planning".into(), row),
+                        label("Stay in Plan mode", "继续规划"),
+                    )
+                    .variant(ButtonVariant::Ghost)
+                    .on_click(move |_, _, cx| {
+                        other.update(cx, |s, cx| s.decide_proposal(&stay, false, cx))
+                    }),
+                )
+                .into_any_element(),
+        )
     }
 }

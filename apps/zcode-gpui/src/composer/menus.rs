@@ -18,10 +18,22 @@ use gpui::{Context, Entity, IntoElement, ParentElement, Styled, div, prelude::*}
 
 #[path = "godex_selectors.rs"]
 mod godex_selectors;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+#[path = "native_approval.rs"]
+mod native_approval;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+#[path = "native_selectors.rs"]
+mod native_selectors;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+pub(crate) use native_selectors::effort_label;
 
 impl RootView {
     /// Model + thinking-level pickers for the composer's bottom row.
     pub(crate) fn composer_selectors(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.state.read(cx).native_chat() {
+            return self.native_selectors(cx);
+        }
         let effective = self.state.read(cx).effective_config();
         let models: Vec<ModelOption> = self
             .state
@@ -124,10 +136,13 @@ impl RootView {
         row
     }
 
-    /// Mode picker (left of the composer row): the trigger names the
-    /// permission mode; an active plan overlay adds a "Plan" chip that turns
-    /// it off (Desktop `v4-composer-plan-marker`).
+    /// Native Codex keeps Plan separate from approval settings. Legacy GCode
+    /// keeps its permission picker and independently dismissible Plan chip.
     pub(crate) fn mode_menu(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.state.read(cx).native_chat() {
+            return self.native_mode_menu(cx);
+        }
         let effective: EffectiveConfig = self.state.read(cx).effective_config();
         let root = cx.entity();
         let chip_root = root.clone();
@@ -140,26 +155,27 @@ impl RootView {
                 .variant(ButtonVariant::Ghost)
                 .into_any_element()
         };
-        let row = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_1()
-            .child(trigger)
-            .children(effective.plan_enabled.then(|| {
-                Button::new("plan-marker", crate::shared::i18n::t("mode.plan"))
-                    .icon(IconName::Lightbulb)
-                    .variant(ButtonVariant::Ghost)
-                    .on_click(move |_, _, cx| {
-                        chip_root.update(cx, |root, cx| {
-                            root.state.update(cx, |s, cx| s.set_plan_enabled(false, cx));
-                        });
-                    })
-            }));
+        let row = div().flex().flex_row().items_center().gap_1();
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let legacy = self.desktop_tools(cx) && self.state.read(cx).native.enabled;
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let row = row.when(legacy, |row| row.child(native_selectors::legacy_label()));
+        let row = row.child(trigger).children(effective.plan_enabled.then(|| {
+            Button::new("plan-marker", crate::shared::i18n::t("mode.plan"))
+                .icon(IconName::Lightbulb)
+                .variant(ButtonVariant::Ghost)
+                .on_click(move |_, _, cx| {
+                    chip_root.update(cx, |root, cx| {
+                        root.state.update(cx, |s, cx| s.set_plan_enabled(false, cx));
+                    });
+                })
+        }));
         #[cfg(test)]
         let row = crate::app::test_support::track_children(
             row,
             [
+                #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                legacy.then_some("legacy-gcode"),
                 Some("mode-menu"),
                 effective.plan_enabled.then_some("plan-marker"),
             ]

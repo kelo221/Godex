@@ -30,6 +30,8 @@ pub enum DockTab {
     Review,
     #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
     Agents,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    Tasks,
     Files,
     Workflows,
 }
@@ -42,6 +44,8 @@ const TABS: &[DockTab] = &[
     DockTab::Review,
     #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
     DockTab::Agents,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    DockTab::Tasks,
     DockTab::Files,
     DockTab::Workflows,
 ];
@@ -52,6 +56,8 @@ impl DockTab {
             DockTab::Review => "Review",
             #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
             DockTab::Agents => crate::shared::i18n::label("Agents", "智能体"),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            DockTab::Tasks => crate::shared::i18n::label("Tasks", "任务"),
             DockTab::Files => "Files",
             DockTab::Workflows => "Workflows",
         }
@@ -162,6 +168,24 @@ impl RootView {
                         DockTab::Review => self.review_pane(cx),
                         #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
                         DockTab::Agents => self.agents_pane(cx),
+                        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                        DockTab::Tasks => div()
+                            .id("dock-tasks")
+                            .flex_1()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .p_2()
+                            .child(self.task_panel(cx).unwrap_or_else(|| {
+                                div()
+                                    .p_2()
+                                    .text_color(rgb(MUTED))
+                                    .child(crate::shared::i18n::label(
+                                        "Open a chat to view tasks.",
+                                        "打开对话查看任务。",
+                                    ))
+                                    .into_any_element()
+                            }))
+                            .into_any_element(),
                         DockTab::Files => self.files_pane(cx),
                         DockTab::Workflows => self.workflows_pane(cx),
                     }),
@@ -174,7 +198,7 @@ impl RootView {
         match tab {
             DockTab::Review => self.sync_git_workspace(cx),
             #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
-            DockTab::Agents => {}
+            DockTab::Agents | DockTab::Tasks => {}
             DockTab::Files => self.ensure_files_loaded(cx),
             DockTab::Workflows => {}
         }
@@ -187,7 +211,7 @@ impl RootView {
         match self.dock_tab {
             DockTab::Review => self.sync_git_workspace(cx),
             #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
-            DockTab::Agents => {}
+            DockTab::Agents | DockTab::Tasks => {}
             DockTab::Files => self.ensure_files_loaded(cx),
             DockTab::Workflows => {}
         }

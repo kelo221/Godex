@@ -1,6 +1,35 @@
 use super::*;
 use gpui::{AppContext, TestAppContext};
 
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+#[gpui::test]
+fn native_agent_pane_never_polls_the_compatibility_directory(cx: &mut TestAppContext) {
+    let state = cx.new(AppState::for_test);
+    state.update(cx, |s, cx| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        s.workspaces[0].inbound = Some(tx);
+        s.workspaces[0].started = true;
+        s.active_workspace = Some(s.workspaces[0].key.clone());
+        s.native.enabled = true;
+        for sid in ["godex-codex:pending", "godex-agy:remote"] {
+            // A captured ID can outlive its entry after Started or sign-out.
+            s.active = Some(sid.into());
+            s.ensure_subagent_directory(false, false, cx);
+            s.ensure_subagent_directory(true, false, cx);
+            s.ensure_nested_subagents("remote-child", false, cx);
+            s.active = Some("legacy".into());
+            s.ensure_nested_subagents(sid, false, cx);
+        }
+        assert!(s.workspaces[0].subagent_directories.is_empty());
+        assert!(s.workspaces[0].pending.is_empty());
+        assert!(rx.try_recv().is_err());
+        s.ensure_subagent_directory(false, false, cx);
+        let request: Value = serde_json::from_str(&rx.try_recv().unwrap()).unwrap();
+        assert_eq!(request["method"], "session/subagents");
+        assert_eq!(request["params"]["sessionId"], "legacy");
+    });
+}
+
 fn page(ids: &[&str], cursor: Option<&str>) -> Value {
     let mut value = json!({"revision": 4, "childSessionIds": [], "running": [], "ended": {
         "total": 4, "items": ids.iter().map(|id| json!({"childSessionId":id,"subagentType":"Explore","title":id,"status":"success"})).collect::<Vec<_>>()

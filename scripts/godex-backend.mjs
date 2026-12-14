@@ -1,4 +1,4 @@
-import { copyFile, mkdir, writeFile, rename } from "node:fs/promises";
+import { copyFile, mkdir, writeFile, rename, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = new URL("../", import.meta.url);
@@ -127,14 +127,59 @@ export function buildArgs(platform, release) {
   ];
 }
 
+// 上游主分支的占位版本会让模型服务返回旧目录。升级源码时一起核对发行线。
+export function stampVersion(text, revision) {
+  if (
+    revision !== "8b7448bd1489ccff187abb4d59a35809f9fd020d" ||
+    !/^version = "0\.0\.0"\r?$/m.test(text)
+  ) {
+    throw new Error("Review the Codex release version for this pin");
+  }
+  return text.replace(/^version = "0\.0\.0"(?=\r?$)/gm, 'version = "0.177.4-godex.8b7448b"');
+}
+
+async function versionedSource(revision) {
+  const stage = new URL(`apps/zcode-gpui/target/src-${revision.slice(0, 8)}/`, root);
+  await mkdir(stage, { recursive: true });
+  const archive = fileURLToPath(new URL("source.tar", stage));
+  await output(source, "git", "archive", "-o", archive, revision);
+  try {
+    await output(stage, "tar", "-xf", archive);
+  } finally {
+    await unlink(archive);
+  }
+  const dir = new URL("codex-rs/", stage);
+  for (const file of ["Cargo.toml", "Cargo.lock"]) {
+    const url = new URL(file, dir);
+    await writeFile(url, stampVersion(await Bun.file(url).text(), revision));
+  }
+  return dir;
+}
+
+export async function buildSearch(out) {
+  const result = await Bun.build({
+    entrypoints: [fileURLToPath(new URL("scripts/godex-fff.mjs", root))],
+    compile: { outfile: join(out, process.platform === "win32" ? "godex-fff.exe" : "godex-fff") },
+    target: "bun",
+    define: process.platform === "linux" ? { FFF_LIBC: JSON.stringify("gnu") } : {},
+  });
+  if (!result.success) throw new AggregateError(result.logs, "FFF build failed");
+}
+
 async function build() {
   const { revision } = await verifySource();
+  const buildDir = await versionedSource(revision);
   const release = process.argv.includes("--release");
   const args = buildArgs(process.platform, release);
   if (process.argv.includes("--gc")) args.unshift("gc");
   const child = Bun.spawn(["cargo", ...args], {
-    cwd: fileURLToPath(workspace),
-    env: { ...process.env, ...(await v8Environment()) },
+    cwd: fileURLToPath(buildDir),
+    env: {
+      ...process.env,
+      CARGO_TARGET_DIR:
+        process.env.CARGO_TARGET_DIR ?? fileURLToPath(new URL("target/", workspace)),
+      ...(await v8Environment()),
+    },
     stdio: ["inherit", "inherit", "inherit"],
   });
   const code = await child.exited;
@@ -154,6 +199,7 @@ async function build() {
     new URL(`apps/zcode-gpui/target/${release ? "release" : "debug"}/codex/`, root),
   );
   await mkdir(out, { recursive: true });
+  await buildSearch(out);
   for (const [, name] of targets(process.platform)) {
     const file = name + (process.platform === "win32" ? ".exe" : "");
     await copyFile(join(dir, file), join(out, file));

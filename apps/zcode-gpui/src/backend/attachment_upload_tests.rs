@@ -30,6 +30,28 @@ fn next(rx: &Receiver<String>) -> Value {
     serde_json::from_str(&rx.try_recv().expect("upload request")).unwrap()
 }
 
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+#[gpui::test]
+fn native_pastes_do_not_stage_attachments_in_legacy_sessions(cx: &mut TestAppContext) {
+    let (state, key, rx) = setup(cx);
+    state.update(cx, |s, cx| {
+        s.native.enabled = true;
+        s.active = None;
+        let generation = s.composer.read(cx).replacement_generation;
+        assert!(matches!(
+            s.paste_target(generation, "image", cx),
+            Some(None)
+        ));
+        s.active = Some("godex-codex:remote".into());
+        let replacement = s.composer.read(cx).replacement_generation;
+        s.start_text_paste("keep this text".into(), replacement, cx);
+        assert_eq!(s.composer.read(cx).text(), "keep this text");
+        assert!(s.paste_target(replacement, "image", cx).is_none());
+        assert!(s.ws(&key).unwrap().image_uploads.is_empty());
+        assert!(rx.try_recv().is_err());
+    });
+}
+
 fn prepare(
     state: &gpui::Entity<AppState>,
     key: &str,

@@ -246,6 +246,7 @@ pub fn open_window(cx: &mut App, startup: Startup) {
                 #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
                 if !remote_client {
                     root.start_memory_check(cx);
+                    root.check_native_account(cx);
                 }
                 if let Some(section) = settings_section {
                     root.open_settings_section(section, window, cx);

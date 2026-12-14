@@ -30,6 +30,7 @@ fn key(origin: &WorkflowFocus) -> ArtifactKey {
 impl AppState {
     pub(crate) fn artifact_origin_current(&self, origin: &WorkflowFocus) -> bool {
         self.viewing_child.is_none()
+            && !super::commands::is_native_id(&origin.session)
             && self.workflow_focus() == Some(origin)
             && self.conversations.get(&origin.session).is_some_and(|c| {
                 c.workflow_runs.runs.iter().any(|r| {

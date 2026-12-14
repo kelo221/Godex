@@ -1,11 +1,4 @@
-//! Sidebar: "New task", "Search", "Tasks" (chats without a project), and
-//! "Projects" with their sessions underneath, laid out like the desktop
-//! sidebar. Session lists load progressively (3 latest, then two "Load more"
-//! clicks to everything — see sessions/items.rs) and project folders toggle
-//! open/closed on the header (desktop parity:
-//! workspace-grouped-tasks/group-item.tsx handleHeaderClick); an open folder
-//! stays open when another project becomes active. The desktop
-//! virtualizes its list, so it never needed these caps; our plain rows do.
+//! Projects and tasks. Legacy session lists expand progressively (items.rs).
 
 use crate::backend::workspace::WorkspacePurpose;
 pub use crate::sessions::items::filter_session_indices;
@@ -241,7 +234,11 @@ impl crate::app::root::RootView {
 
         let mut tasks_list: Vec<AnyElement> = Vec::new();
         let total_task_sessions: usize = tasks.iter().map(|(_, idxs, _)| idxs.len()).sum();
-        if total_task_sessions == 0 {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        for (key, _, _) in &tasks {
+            tasks_list.extend(self.native_rows(key, cx));
+        }
+        if total_task_sessions == 0 && tasks_list.is_empty() {
             tasks_list.push(
                 div()
                     .px_4()
@@ -279,6 +276,8 @@ impl crate::app::root::RootView {
             if expanded {
                 let VisibleRows { mut rows, hidden } =
                     self.visible_session_rows(key, indices, *active_index, cx);
+                #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                rows.splice(0..0, self.native_rows(key, cx));
                 if hidden > 0 {
                     let step = self.session_limit_step.get(key).copied().unwrap_or(0);
                     rows.push(self.load_more_row(key, step, hidden, cx));

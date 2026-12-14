@@ -52,7 +52,7 @@ pub(super) fn rows(limits: &RateLimits) -> Vec<String> {
     usage_lines(limits, now, &zone, false)
 }
 
-fn countdown(seconds: i64) -> String {
+pub(super) fn countdown(seconds: i64) -> String {
     let (d, h, m) = (label("d", "天"), label("h", "小时"), label("m", "分钟"));
     let hours = seconds / 3600;
     let minutes = seconds / 60;
@@ -109,7 +109,7 @@ fn bar_fraction(balance: Option<i32>) -> Option<f32> {
 
 impl RootView {
     pub(crate) fn godex_usage_row(&self, cx: &mut Context<Self>) -> AnyElement {
-        let limits = self.settings.godex.limits().copied();
+        let limits = self.state.read(cx).native.account.limits().copied();
         let remaining = sidebar_balance(limits.as_ref(), Timestamp::now().as_second());
         let title = if remaining.is_some() {
             label("Weekly limit", "每周限额")

@@ -136,8 +136,8 @@ impl RootView {
                 settings_row(
                     label("Let agents speak", "允许智能体语音提醒"),
                     Some(label(
-                        "The main agent gets a Speak tool for when it needs you, finishes a task or has a plan ready. Applies to sessions started or resumed after turning it on.",
-                        "主智能体获得 Speak 工具，用于需要你处理、完成任务或计划就绪时。开启后对新建或恢复的会话生效。",
+                        "The main agent gets a Speak tool for when it needs you, finishes a task or has a plan ready. Start a new Codex chat after enabling voice.",
+                        "主智能体获得 Speak 工具，用于需要你处理、完成任务或计划就绪时。开启后请新建 Codex 对话。",
                     ).into()),
                     div().child(enabled),
                     ControlWidth::Default,

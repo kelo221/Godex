@@ -116,6 +116,9 @@ impl RootView {
             && (self.settings.section != section || !self.settings.open);
         let entering_models = section == SettingsSection::Models
             && (self.settings.section != section || !self.settings.open);
+        // 原因：即使替换了模型页面，进入时仍会请求旧提供商。桌面预览只读账号目录。
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let entering_models = entering_models && !self.state.read(cx).native.enabled;
         let entering_storage = section == SettingsSection::Storage
             && (self.settings.section != section || !self.settings.open);
         self.settings.section = section;

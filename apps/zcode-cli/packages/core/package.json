@@ -6,6 +6,11 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./code-search": {
+      "types": "./dist/tool/handlers/code-search.d.ts",
+      "bun": "./src/tool/handlers/code-search.ts",
+      "import": "./dist/tool/handlers/code-search.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

@@ -21,6 +21,10 @@ pub(crate) struct RouteCursor {
 pub struct AppState {
     pub workspaces: Vec<WorkspaceHandle>,
     #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    pub(crate) native: super::native_models::NativeModels,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    pub(crate) native_threads: super::native_chat::Threads,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
     pub(crate) tasks: crate::tasks::Tracker,
     /// Workspace key of the context used for "New chat" (last selected).
     pub active_workspace: Option<String>,
@@ -45,18 +49,15 @@ pub struct AppState {
     pub ui_thought: Option<String>,
     pub(crate) draft_models: crate::composer::draft_model::DraftModels,
     pub composer: Entity<crate::composer::input::Composer>,
-    /// Per-session draft text saved when navigating between conversations.
     pub session_drafts: HashMap<String, String>,
     pub(crate) draft_submission_overrides: HashMap<String, Value>,
     pub(crate) recovered_attachments:
         HashMap<String, Vec<crate::composer::attachment::AttachmentRef>>,
-    /// What Enter in the composer does (send / edit message / rename).
     pub composer_intent: crate::conversation::msg_actions::ComposerIntent,
     /// Stable per-install client identity for command envelopes (persisted
     /// once under the data dir; shared::identity owns the file lifecycle).
     pub(crate) client_id: String,
     pub(crate) log: VecDeque<String>,
-    /// Dismissable error banners (most recent last, newest shown first).
     pub(crate) errors: VecDeque<String>,
     /// Per-workspace flow latch (true = we told the CLI to pause).
     pub(crate) flow_saturated: HashMap<String, bool>,
@@ -69,7 +70,6 @@ pub struct AppState {
     pub viewing_child: Option<String>,
     /// Backend launch candidates for runtime-added workspaces (startup ones get their own copies).
     pub(crate) launch_candidates: Vec<crate::backend::launcher::BackendLaunch>,
-    /// Pasted-image temp files: the backend may still read them, so they are deleted on quit.
     pub(crate) retired_temp_files: Vec<PathBuf>,
     pub(crate) profiles: crate::app::profile_state::ProfileState,
     /// Desktop: the phone gateway (listener, pairing, phone sockets) and the browser bridge.
@@ -77,16 +77,11 @@ pub struct AppState {
     pub(crate) browser: crate::browser_bridge::BrowserBridge,
     /// Phone build: the paired desktop that serves every workspace.
     pub(crate) phone_client: crate::remote::phone_state::PhoneClient,
-    /// Desktop only (`None` on the phone): spoken output, see VOICE.md.
     pub(crate) voice: Option<crate::voice::VoiceService>,
-    /// GPUI-only main-agent system prompt override (system_prompt/mod.rs).
     pub(crate) system_prompt: crate::system_prompt::SystemPromptState,
-    /// GPUI-only secrets vault (SECRETS.md), pushed with `secrets/sync`.
     pub(crate) secrets: crate::secrets::SecretVault,
     pub(crate) provider_settings: crate::provider_settings::ProviderSettingsState,
-    /// Remembered project activity for sidebar order (app/project_order.rs).
     pub(crate) project_activity: crate::shared::project_activity::ProjectActivity,
-    /// Last known rows and open folders (app/sidebar_warm.rs).
     pub(crate) sidebar_cache: crate::shared::sidebar_cache::SidebarCache,
     pub(crate) storage: crate::app::storage_maintenance::StorageMaintenance,
 }
@@ -119,6 +114,10 @@ impl AppState {
             phone_client: Default::default(),
             #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
             tasks: Default::default(),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            native: Default::default(),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            native_threads: Default::default(),
             browser: Default::default(),
             voice: None,
             provider_settings: Default::default(),
@@ -200,8 +199,7 @@ impl AppState {
         crate::backend::flow_cmds::start_tail_poll(cx);
         // Startup sweep: paste temp files left behind by a crashed session.
         crate::shared::temp_attachments::scavenge_stale();
-        // gpui does not guarantee entity drops at exit, so `Drop` alone can leave agents
-        // running where no kill-on-close job object exists (non-Windows, failed assignment).
+        // GPUI may skip entity drops on quit.
         cx.on_app_quit(|this, _cx| {
             this.shutdown_all_workspaces();
             this.flush_project_activity_now();
@@ -214,6 +212,11 @@ impl AppState {
         .detach();
         #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
         if !remote {
+            state.native.enabled = true;
+            if let Some(owner) = cx.try_global::<crate::shared::preferences::PreferenceOwner>() {
+                state.native_threads.modes = owner.0.read(cx).snapshot.gpui_native_modes.clone();
+            }
+            state.draft = true;
             state.init_tasks();
         }
         state

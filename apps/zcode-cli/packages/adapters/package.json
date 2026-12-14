@@ -6,6 +6,16 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./lsp": {
+      "types": "./dist/lsp/index.d.ts",
+      "bun": "./src/lsp/index.ts",
+      "import": "./dist/lsp/index.js"
+    },
+    "./code-search": {
+      "types": "./dist/code-search/fff-engine.d.ts",
+      "bun": "./src/code-search/fff-engine.ts",
+      "import": "./dist/code-search/fff-engine.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -113,7 +123,7 @@
     "@ai-sdk/anthropic": "3.0.81",
     "@ai-sdk/openai": "^3.0.58",
     "@ai-sdk/openai-compatible": "^2.0.58",
-    "@ff-labs/fff-bun": "0.11.0",
+    "@ff-labs/fff-bun": "0.12.0",
     "@modelcontextprotocol/client": "2.0.0",
     "@zcode/contracts": "workspace:*",
     "@zcode/dynamic-workflow": "workspace:*",

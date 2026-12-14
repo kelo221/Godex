@@ -1,5 +1,5 @@
-//! Desktop-only account preview. Each click owns a private server and a unique
-//! request ID. Dropping the pending state cancels its worker, including on close.
+//! Each desktop account operation owns a private server and a unique request ID.
+use super::native_models::Selection;
 use super::root::RootView;
 use super::settings_rows::{ControlWidth, settings_card, settings_row};
 use crate::shared::i18n::label;
@@ -26,7 +26,7 @@ pub(super) enum Summary {
     SignedOut,
     SignedIn {
         plan: String,
-        models: Option<usize>,
+        models: Option<Selection>,
         limits: Option<RateLimits>,
     },
 }
@@ -43,6 +43,7 @@ pub(super) enum Preview {
     Pending {
         id: Uuid,
         action: Action,
+        previous: Option<(String, Option<String>)>,
         _cancel: oneshot::Sender<()>,
     },
     Ready(Summary),
@@ -50,6 +51,21 @@ pub(super) enum Preview {
 }
 
 impl Preview {
+    pub(super) fn selected(&self) -> Option<(&str, Option<&str>)> {
+        match self {
+            Self::Ready(Summary::SignedIn { models, .. }) => models.as_ref()?.selected(),
+            _ => None,
+        }
+    }
+
+    pub(super) fn close_settings(&mut self, native: bool) {
+        if let Self::Pending { action, .. } = self
+            && (!native || *action == Action::Login)
+        {
+            *self = Self::Idle;
+        }
+    }
+
     pub(super) fn limits(&self) -> Option<&RateLimits> {
         match self {
             Self::Ready(Summary::SignedIn { limits, .. }) => limits.as_ref(),
@@ -81,29 +97,55 @@ impl Preview {
         }
         let id = Uuid::now_v7();
         let (cancel, rx) = oneshot::channel();
+        let previous = self
+            .selected()
+            .filter(|_| action == Action::Check)
+            .map(|(model, effort)| (model.to_owned(), effort.map(str::to_owned)));
         *self = Self::Pending {
             id,
             action,
+            previous,
             _cancel: cancel,
         };
         Some((id, rx))
     }
 
-    fn apply(&mut self, request: Uuid, event: Event, open: impl FnOnce(&str)) {
-        let Self::Pending { id, action, .. } = self else {
-            return;
+    fn apply(&mut self, request: Uuid, event: Event, open: impl FnOnce(&str)) -> Option<bool> {
+        let Self::Pending {
+            id,
+            action,
+            previous,
+            ..
+        } = self
+        else {
+            return None;
         };
         if *id != request {
-            return;
+            return None;
         }
         match event {
             Event::Browser(url) if *action == Action::Login => open(&url),
             Event::Browser(_) => {}
-            Event::Done(result) => *self = result.map_or(Self::Failed, Self::Ready),
+            Event::Done(mut result) => {
+                if let Some(Summary::SignedIn {
+                    models: Some(models),
+                    ..
+                }) = &mut result
+                    && let Some((id, effort)) = previous
+                {
+                    models.restore(id, effort.as_deref());
+                }
+                let signed_in = result
+                    .as_ref()
+                    .map(|s| matches!(s, Summary::SignedIn { .. }));
+                *self = result.map_or(Self::Failed, Self::Ready);
+                return signed_in;
+            }
         }
+        None
     }
 
-    fn status(&self) -> String {
+    pub(super) fn status(&self) -> String {
         match self {
             Self::Idle => label(
                 "Check your separate ChatGPT sign-in.",
@@ -119,7 +161,7 @@ impl Preview {
             },
             Self::Ready(Summary::SignedOut) => label("Signed out.", "未登录。"),
             Self::Ready(Summary::SignedIn { plan, models, .. }) => {
-                let count = models.map_or_else(
+                let count = models.as_ref().map(Selection::count).map_or_else(
                     || label("Model list unavailable", "无法获取模型列表").to_owned(),
                     |n| label(&format!("{n} models"), &format!("{n} 个模型")).to_owned(),
                 );
@@ -175,12 +217,8 @@ async fn run(action: Action, tx: &mpsc::UnboundedSender<Event>) -> io::Result<Su
         Account::SignedOut => Summary::SignedOut,
         Account::ChatGpt { plan } => Summary::SignedIn {
             plan,
+            models: server.catalog().await.ok().map(Selection::new),
             limits: server.rate_limits().await.ok(),
-            models: server
-                .catalog()
-                .await
-                .ok()
-                .map(|catalog| catalog.models().count()),
         },
     };
     server.shutdown().await?;
@@ -188,11 +226,22 @@ async fn run(action: Action, tx: &mpsc::UnboundedSender<Event>) -> io::Result<Su
 }
 
 impl RootView {
+    pub(crate) fn check_native_account(&mut self, cx: &mut Context<Self>) {
+        if self.state.read(cx).native.enabled {
+            self.start_preview(Action::Check, cx);
+        }
+    }
+
     pub(super) fn start_preview(&mut self, action: Action, cx: &mut Context<Self>) {
-        if !self.settings.open || !self.desktop_tools(cx) {
+        if !self.desktop_tools(cx) || (!self.settings.open && action != Action::Check) {
             return;
         }
-        let Some((id, cancelled)) = self.settings.godex.begin(action) else {
+        let pending = self.state.update(cx, |s, cx| {
+            let pending = s.native.account.begin(action)?;
+            cx.notify();
+            Some(pending)
+        });
+        let Some((id, cancelled)) = pending else {
             return;
         };
         let (tx, mut rx) = mpsc::unbounded();
@@ -221,7 +270,15 @@ impl RootView {
                 let event = rx.next().await.unwrap_or(Event::Done(None));
                 let done = matches!(event, Event::Done(_));
                 let alive = this.update(cx, |this, cx| {
-                    this.settings.godex.apply(id, event, |url| cx.open_url(url));
+                    this.state.update(cx, |s, cx| {
+                        let confirmed = s.native.account.apply(id, event, |url| cx.open_url(url));
+                        if s.native.enabled
+                            && let Some(signed_in) = confirmed
+                        {
+                            s.native_account_changed(signed_in, cx);
+                        }
+                        cx.notify();
+                    });
                     cx.notify();
                 });
                 if done || alive.is_err() {
@@ -234,7 +291,12 @@ impl RootView {
     }
 
     pub(super) fn godex_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let preview = &self.settings.godex;
+        let native = &self.state.read(cx).native;
+        let preview = &native.account;
+        let pending_id = match preview {
+            Preview::Pending { id, .. } => Some(*id),
+            _ => None,
+        };
         let (id, text, action) = match preview {
             Preview::Idle | Preview::Failed => (
                 "godex-check",
@@ -271,8 +333,13 @@ impl RootView {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(action) = action {
                             this.start_preview(action, cx);
-                        } else {
-                            this.settings.godex = Preview::Idle;
+                        } else if let Some(request) = pending_id {
+                            this.state.update(cx, |s, cx| {
+                                if matches!(s.native.account, Preview::Pending { id, .. } if id == request) {
+                                    s.native.account = Preview::Idle;
+                                    cx.notify();
+                                }
+                            });
                             cx.notify();
                         }
                     })),
@@ -286,13 +353,20 @@ impl RootView {
                 vec![id.to_owned()]
             },
         );
-        let note = label(
-            "Chats still use the legacy GCode backend.",
-            "聊天仍使用原有的 GCode 后端。",
-        );
+        let note = if native.enabled {
+            label(
+                "Choose how Codex asks for approval in the composer. Plan stays read-only.",
+                "在输入框选择 Codex 的审批方式。规划模式始终为只读。",
+            )
+        } else {
+            label(
+                "Chats still use the legacy GCode backend.",
+                "聊天仍使用原有的 GCode 后端。",
+            )
+        };
         let account = settings_row(
-            label("Godex account preview", "Godex 账号预览"),
-            Some(format!("{}  {note}", preview.status()).into()),
+            label("ChatGPT account", "ChatGPT 账号"),
+            Some(format!("{}  {note}", native.status()).into()),
             control,
             ControlWidth::Default,
         );

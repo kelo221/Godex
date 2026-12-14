@@ -20,6 +20,21 @@ impl RootView {
         queue: Option<&crate::conversation::queue::QueueState>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if let Some(status) = self.state.read(cx).native_pending() {
+            return Some(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .truncate()
+                    .px_2()
+                    .py_1()
+                    .text_size(px(ui_size(12.)))
+                    .text_color(rgb(MUTED))
+                    .child(status)
+                    .into_any_element(),
+            );
+        }
         queue.and_then(|queue| {
             crate::conversation::queue::render_queue_panel(queue, &self.state, cx)
         })
@@ -193,7 +208,7 @@ impl RootView {
             .detach();
         }
         let popup = suggestions.map(|s| self.render_autocomplete_popup(&s, cx));
-        let att_tray = Self::render_attachment_tray(&composer, cx);
+        let att_tray = self.render_attachment_tray(&composer, cx);
         #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
         let attach_btn = if preview {
             self.godex_add(cx)
@@ -219,8 +234,6 @@ impl RootView {
         }
 
         let container = self.autocomplete_keys(div(), cx);
-        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
-        let container = container.children(self.task_panel(cx));
         container
             .w_full()
             .min_w_0()

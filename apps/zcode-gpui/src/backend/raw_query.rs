@@ -22,6 +22,10 @@ impl AppState {
         params: Value,
     ) -> oneshot::Receiver<QueryReply> {
         let (tx, rx) = oneshot::channel();
+        if super::commands::targets_native_session(&params) {
+            let _ = tx.send(Err("Query unavailable for native chats".into()));
+            return rx;
+        }
         let Some(ws) = self
             .ws_mut(ws_key)
             .filter(|ws| ws.started && ws.inbound.is_some())

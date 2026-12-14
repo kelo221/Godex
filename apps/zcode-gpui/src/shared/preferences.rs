@@ -52,6 +52,7 @@ fn record_project_entry(settings: &mut AppSettings, path: &str) {
 }
 
 fn forget_project(settings: &mut AppSettings, key: &str) {
+    settings.gpui_native_modes.remove(key);
     if let Some(recents) = settings.recent_projects.as_mut() {
         recents.retain(|p| !same_workspace(p, key));
     }
@@ -86,6 +87,8 @@ pub(crate) enum PreferenceChange {
     ),
     /// `off` | `on` | `only` (GPUI-only `gpuiCodemode`).
     CodemodeMode(String),
+    /// `guide` | `queue` (GPUI-only `gpuiFollowupMode`).
+    FollowupMode(String),
     /// `auto` | `local` | `off` (shared `toolSearchMode`).
     ToolSearchMode(String),
     /// Provider ID and `5m` | `1h` | `off` (GPUI-only `gpuiPromptCacheByProvider`).
@@ -94,6 +97,16 @@ pub(crate) enum PreferenceChange {
     StorageRetention(crate::shared::storage_retention_setting::RetentionPolicy),
     Shortcut(String, Option<Vec<String>>),
     RecentProject(String),
+    // 兼容版仍需读写共享设置，但只有桌面预览会构造原生模式变更。
+    #[cfg_attr(
+        any(not(feature = "godex-preview"), target_os = "android"),
+        allow(dead_code)
+    )]
+    NativeMode(
+        String,
+        Option<String>,
+        crate::shared::settings::NativeChoice,
+    ),
     /// Forget a project (canonical key) from every persisted project list.
     RemoveProject(String),
 }
@@ -116,6 +129,7 @@ impl PreferenceChange {
             }
             Self::AutoCompact(key, entry) => settings.set_auto_compact(key, *entry),
             Self::CodemodeMode(mode) => settings.gpui_codemode = Some(mode.clone()),
+            Self::FollowupMode(mode) => settings.gpui_followup_mode = Some(mode.clone()),
             Self::ToolSearchMode(mode) => settings.tool_search_mode = Some(mode.clone()),
             Self::PromptCache(provider, mode) => settings.set_prompt_cache_mode(provider, mode),
             Self::StorageRetention(policy) => settings.set_storage_retention(*policy),
@@ -127,7 +141,17 @@ impl PreferenceChange {
                     overrides.remove(id);
                 }
             }
+            Self::NativeMode(ws, sid, choice) => {
+                choice.record(&mut settings.gpui_native_modes, ws, sid.as_deref())
+            }
             Self::RecentProject(path) => {
+                // 启动按 lastActiveWorkspace 排序，仅更新最近列表会重开旧项目。
+                settings.extra.insert(
+                    "lastActiveWorkspace".into(),
+                    serde_json::json!({
+                        "kind":"local","workspacePath":path,"workspacePurpose":"project"
+                    }),
+                );
                 settings.recent_projects = Some(merge_recent_projects(
                     settings.recent_projects.as_deref().unwrap_or(&[]),
                     path,
@@ -162,6 +186,11 @@ impl PreferenceChange {
                 if !crate::shared::codemode_setting::CODEMODE_MODES.contains(&mode.as_str()) =>
             {
                 Err(format!("Unknown codemode mode: {mode}"))
+            }
+            Self::FollowupMode(mode)
+                if !crate::shared::followup_setting::FOLLOWUP_MODES.contains(&mode.as_str()) =>
+            {
+                Err(format!("Unknown follow-up mode: {mode}"))
             }
             Self::PromptCache(provider, mode)
                 if provider.is_empty()
@@ -261,7 +290,9 @@ impl Preferences {
             if this.suspended {
                 if matches!(
                     change,
-                    PreferenceChange::RecentProject(_) | PreferenceChange::RemoveProject(_)
+                    PreferenceChange::RecentProject(_)
+                        | PreferenceChange::RemoveProject(_)
+                        | PreferenceChange::NativeMode(..)
                 ) && this.deferred.len() < 64
                 {
                     this.deferred.push_back(change);

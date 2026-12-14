@@ -21,7 +21,7 @@ import {
   resolveCargoWorkspaceRoot,
   type CollectRequest,
   type LanguageServerSpec,
-} from "@zcode/adapters";
+} from "@zcode/adapters/lsp";
 
 export const DIAGNOSTICS_MAX_SERVERS = 4;
 export const DIAGNOSTICS_IDLE_CLOSE_MS = 10 * 60_000;

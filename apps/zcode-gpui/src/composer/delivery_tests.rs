@@ -129,6 +129,11 @@ fn delivery_new_session_and_local_action_compatibility(cx: &mut TestAppContext) 
             command["params"]["payload"]["firstInput"]["text"],
             "new session"
         );
+        // 新会话带上跟进模式偏好（未安装偏好时默认 guide）。
+        assert_eq!(
+            command["params"]["payload"]["config"]["followupMode"],
+            "guide"
+        );
         assert!(
             command["params"]["payload"]
                 .get("requestedDelivery")

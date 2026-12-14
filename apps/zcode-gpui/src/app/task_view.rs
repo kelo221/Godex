@@ -55,14 +55,7 @@ impl RootView {
                 .iter()
                 .enumerate()
                 .map(|(index, task)| self.task_row(&key, task, index, board.items.len(), cx));
-            panel = panel.child(
-                div()
-                    .id("task-items")
-                    .w_full()
-                    .max_h(px(152.))
-                    .overflow_y_scroll()
-                    .children(rows),
-            );
+            panel = panel.child(div().id("task-items").w_full().children(rows));
             if let Some(editor) = editor {
                 panel = panel.child(self.task_field(key, editor, cx));
             }
@@ -233,9 +226,30 @@ impl RootView {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .tooltip(Tooltip::text(task.text.clone()))
+                    .tooltip(Tooltip::text(
+                        task.proof
+                            .as_ref()
+                            .map(|note| format!("{}\n{}", task.text, note))
+                            .unwrap_or_else(|| task.text.clone()),
+                    ))
                     .when(task.done, |el| el.line_through().opacity(0.7)),
             )
+            .when(task.awaiting && !task.done, |row| {
+                row.child(
+                    div()
+                        .mx_1()
+                        .text_color(theme.warning)
+                        .child(label("Needs check", "待验证")),
+                )
+            })
+            .when(task.proof.is_some(), |row| {
+                row.child(
+                    div()
+                        .mx_1()
+                        .text_color(theme.brand)
+                        .child(label("Verified", "已验证")),
+                )
+            })
             .when(task.active && !task.done, |row| {
                 row.child(
                     div()

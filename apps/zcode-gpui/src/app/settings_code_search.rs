@@ -25,8 +25,8 @@ pub(crate) fn code_search_pane(settings: &AppSettings, blocked: bool) -> AnyElem
     settings_card([settings_row(
         label("Fast code search", "快速代码搜索"),
         Some(label(
-            "Gives agents FindFiles and SearchCode, backed by an fff index of the project kept in memory. The index opens on first use and closes one minute after the project has no active agents. Applies to new and resumed sessions; when off or unavailable, agents search with Bash.",
-            "为 Agent 提供 FindFiles 和 SearchCode，由常驻内存的 fff 项目索引支撑。首次使用时打开，项目没有活跃 Agent 一分钟后关闭。对新建和恢复的会话生效；关闭或不可用时 Agent 使用 Bash 搜索。",
+            "FindFiles and SearchCode use an in-memory FFF index of the project. Start a new Codex chat after enabling search. The index opens on first use and closes after a minute of inactivity.",
+            "FindFiles 和 SearchCode 使用 FFF 项目内存索引。启用后请新建 Codex 对话。索引首次搜索时打开，空闲一分钟后关闭。",
         ).into()),
         switch,
         ControlWidth::Default,

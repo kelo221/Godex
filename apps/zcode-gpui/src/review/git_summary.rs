@@ -13,6 +13,16 @@ use gpui::{
     prelude::*, px, relative,
 };
 
+impl crate::app::store::AppState {
+    pub(crate) fn review_progress(&self) -> Option<crate::conversation::turn_meta::PlanState> {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.native_chat() {
+            return self.task_board()?.review_plan();
+        }
+        self.active_conversation().and_then(|c| c.plan.clone())
+    }
+}
+
 impl RootView {
     /// Git summary (branch chip, file count, +/-), which opens the file list;
     /// once open, a second row carries the side filter and stage-all.
@@ -161,11 +171,7 @@ impl RootView {
     pub(crate) fn review_pane(&mut self, cx: &mut Context<Self>) -> AnyElement {
         // Plan progress capsule (desktop parity: a section in the side panel,
         // not an overlay on the transcript).
-        let plan = self
-            .state
-            .read(cx)
-            .active_conversation()
-            .and_then(|c| c.plan.clone());
+        let plan = self.state.read(cx).review_progress();
         let branch = self.git.status.branch.clone();
         let (files_n, add, del) = self.git.totals();
         let side = self.git.side;

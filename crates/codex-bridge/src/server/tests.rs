@@ -197,3 +197,8 @@ async fn discovery_consumes_all_pages_and_rejects_cyclic_cursors() {
     let (mut connection, _writer) = fixture(&[first, last]).await;
     assert!(connection.catalog().await.is_err());
 }
+
+#[path = "question_tests.rs"]
+mod question_tests;
+#[path = "turn_tests.rs"]
+mod turns;

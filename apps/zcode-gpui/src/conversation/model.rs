@@ -24,9 +24,70 @@ pub use crate::conversation::session_entry::SessionEntry;
 
 /// Client mirror of one conversation topic. State patches arrive as
 /// whole-key replacement (never deep-merge), per snapshot.ts/delta.ts.
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+#[derive(Default)]
+pub(crate) struct WorkerProgress {
+    pub nested: Vec<godex_codex_bridge::TurnText>,
+    pub activity: std::collections::VecDeque<String>,
+    pub reply: String,
+    pub handle: Option<String>,
+}
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+impl WorkerProgress {
+    // 相邻同名活动仅在显示时合并，保留原始事件及先后顺序。
+    pub(crate) fn activity_lines(&self) -> Vec<String> {
+        let mut steps = self.activity.iter().peekable();
+        let mut lines = Vec::new();
+        while let Some(step) = steps.next() {
+            let mut n = 1;
+            while steps.next_if_eq(&step).is_some() {
+                n += 1;
+            }
+            lines.push(if n == 1 {
+                step.clone()
+            } else {
+                format!("{step} ×{n}")
+            });
+        }
+        lines
+    }
+    pub fn update(&mut self, activity: String, delta: String) {
+        if !activity.is_empty() {
+            if self.activity.len() >= 64 {
+                self.activity.pop_front();
+            }
+            self.activity.push_back(activity);
+        }
+        let limit = (48 * 1024usize).saturating_sub(self.reply.len());
+        self.reply
+            .push_str(&delta[..delta.floor_char_boundary(limit)]);
+    }
+    pub fn finish(&mut self, report: &str) {
+        let body = if report.starts_with("Untrusted explorer findings from ")
+            || report.starts_with("Untrusted Antigravity analysis:")
+        {
+            report.split_once('\n').map_or(report, |(_, body)| body)
+        } else {
+            report
+        };
+        let body = if let Some((id, text)) = body.split_once('\n')
+            && let Some(handle) = id.strip_prefix("Agent ID: agent_")
+            && handle.len() <= 64
+            && handle.chars().all(|c| c.is_ascii_hexdigit())
+        {
+            self.handle = Some(format!("agent_{handle}"));
+            text
+        } else {
+            body
+        };
+        self.reply = crate::shared::redact::scrub(body);
+    }
+}
 #[derive(Default)]
 pub struct ConversationState {
     pub rows: BTreeMap<u64, Row>,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    pub(crate) worker_progress: BTreeMap<u64, WorkerProgress>,
     pub phase: String,
     pub(crate) can_stop: bool,
     pub(crate) input_routing: Option<crate::composer::delivery::InputRouting>,
@@ -91,6 +152,8 @@ pub struct ConversationState {
     pub(crate) compacted_through: Option<u64>,
     /// Subagent transcript removed by storage cleanup (`backend/missing_transcript.rs`).
     pub(crate) transcript_missing: bool,
+    /// `setFollowupMode` value sent and not yet confirmed (`backend/followup_sync.rs`).
+    pub(crate) followup_requested: Option<&'static str>,
 }
 
 /// V4 `sessionPhaseSchema` phases during which a turn is live.

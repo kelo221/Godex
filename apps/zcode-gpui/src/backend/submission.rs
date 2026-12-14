@@ -35,6 +35,17 @@ impl AppState {
         if self.block_upload_submission(cx) {
             return;
         }
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.native_chat() {
+            let reverse = trigger != crate::composer::delivery::SubmitTrigger::Ordinary;
+            let queue = crate::shared::followup_setting::preferred_followup_mode(cx) == "queue";
+            self.transfer_composer_submission(
+                Some(if queue ^ reverse { "queue" } else { "startNow" }),
+                None,
+                cx,
+            );
+            return;
+        }
         if self.prepare_plan_shortcut(cx) {
             return;
         }

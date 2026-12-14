@@ -142,3 +142,63 @@ fn model_projection_never_inherits_a_main_selection(cx: &mut gpui::TestAppContex
         assert!(dock.selected.is_none());
     });
 }
+
+#[test]
+fn native_workers_are_scoped_and_distinct() {
+    let mut c = ConversationState::default();
+    for (row_id, status) in [(1, "running"), (2, "completed"), (3, "failed")] {
+        c.rows.insert(
+            row_id,
+            crate::conversation::model::Row::Subagent {
+                row_id,
+                subagent_type: "Explorer · Antigravity · neon".into(),
+                status: status.into(),
+                summary_text: "Review".into(),
+                parent_tool_call_id: None,
+                child_session_id: None,
+                work_id: None,
+                backgrounded: false,
+                started_at: None,
+            },
+        );
+    }
+    let agents = model::native_agents("godex-codex:one", &c);
+    assert_eq!(agents.len(), 3);
+    assert_eq!(agents.iter().filter(|a| a.live()).count(), 1);
+    assert_eq!(agents.iter().filter(|a| a.in_history()).count(), 2);
+    assert_eq!(agents.iter().filter(|a| a.failed()).count(), 1);
+    for status in [
+        "waiting",
+        "blocked",
+        "running",
+        "lost",
+        "error",
+        "cancelled",
+    ] {
+        let agent = Agent {
+            status: status.into(),
+            native_row: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(agent.in_history(), !agent.live());
+    }
+    let progress = c.worker_progress.entry(1).or_default();
+    for step in [
+        "invoke_subagent",
+        "invoke_subagent",
+        "read_file",
+        "invoke_subagent",
+    ] {
+        progress.update(step.into(), String::new());
+    }
+    assert_eq!(
+        progress.activity_lines(),
+        ["invoke_subagent ×2", "read_file", "invoke_subagent"]
+    );
+    assert_ne!(agents[0].child, agents[1].child);
+    assert!(
+        agents
+            .iter()
+            .all(|a| a.parent == "godex-codex:one" && a.stop.is_none())
+    );
+}

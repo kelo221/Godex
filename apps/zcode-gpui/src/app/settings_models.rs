@@ -10,6 +10,11 @@ use ely_gpui_component::primitives::IconName;
 use ely_gpui_component::theme::ControlSize;
 use gpui::{AnyElement, Context, IntoElement, Rgba, SharedString, Window, div, prelude::*, px};
 
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod agy;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod explorer;
+
 #[cfg(test)]
 pub(crate) use crate::app::settings_models_catalog::filtered_model_groups;
 
@@ -34,6 +39,79 @@ pub(crate) fn status_dot(status: Status) -> impl IntoElement {
 }
 
 impl RootView {
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    fn native_model_settings(&self, cx: &mut Context<Self>) -> AnyElement {
+        use super::settings_rows::{ControlWidth, settings_card, settings_row};
+        use ely_gpui_component::forms::{Choice, Select};
+
+        let page = div().flex().flex_col().gap_4().child(self.godex_card(cx));
+        let agy = self.agy_card(cx);
+        let native = &self.state.read(cx).native;
+        let Some((id, effort)) = native.selected() else {
+            return page.child(agy).into_any_element();
+        };
+        let models = native.models();
+        let state = self.state.clone();
+        let choices = models
+            .iter()
+            .map(|m| Choice::new(m.id.clone(), m.name.clone()));
+        let select = div().w_full().child(
+            Select::new("godex-model", choices)
+                .selected(id.to_owned())
+                .on_change(move |value, _, cx| {
+                    state.update(cx, |s, cx| {
+                        if s.native.select_model(value) {
+                            cx.notify();
+                        }
+                    })
+                }),
+        );
+        #[cfg(test)]
+        let select = crate::app::test_support::track_children(select, vec!["godex-model".into()]);
+        let mut rows = vec![settings_row(
+            label("Codex model", "Codex 模型"),
+            Some(id.to_owned().into()),
+            select,
+            ControlWidth::Wide,
+        )];
+        if let Some(effort) = effort
+            && let Some(model) = models.iter().find(|m| m.id == id)
+        {
+            let state = self.state.clone();
+            let choices = model
+                .efforts
+                .iter()
+                .map(|v| Choice::new(v.clone(), crate::composer::menus::effort_label(v)));
+            let id = id.to_owned();
+            let select = div().w_full().child(
+                Select::new("godex-effort", choices)
+                    .selected(effort.to_owned())
+                    .on_change(move |value, _, cx| {
+                        state.update(cx, |s, cx| {
+                            if s.native.selected().is_some_and(|(m, _)| m == id)
+                                && s.native.select_effort(value)
+                            {
+                                cx.notify();
+                            }
+                        })
+                    }),
+            );
+            #[cfg(test)]
+            let select =
+                crate::app::test_support::track_children(select, vec!["godex-effort".into()]);
+            rows.push(settings_row(
+                label("Reasoning effort", "推理强度"),
+                None,
+                select,
+                ControlWidth::Wide,
+            ));
+        }
+        page.child(settings_card(rows))
+            .child(self.explorer_card(cx))
+            .child(agy)
+            .into_any_element()
+    }
+
     pub(crate) fn render_model_settings(
         &mut self,
         settings: &crate::shared::settings::AppSettings,
@@ -41,6 +119,10 @@ impl RootView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.state.read(cx).native.enabled {
+            return self.native_model_settings(cx);
+        }
         let theme = active_theme();
         let phone = self.state.read(cx).phone_client.enabled;
         let state = &self.state.read(cx).provider_settings;

@@ -27,6 +27,10 @@ impl AppState {
         held: Option<crate::composer::held_queue::HeldDecision>,
         cx: &mut Context<Self>,
     ) -> bool {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.native_chat() {
+            return self.send_native_with_delivery(text.trim(), attachments, delivery, cx);
+        }
         let recovery_text = text.trim();
         let plan_task = match crate::composer::slash::classify_slash_command(recovery_text) {
             crate::composer::slash::SlashAction::Plan(task)
@@ -128,7 +132,20 @@ impl AppState {
             model_choice: Some(self.current_model_choice()),
         };
         if self.draft || self.active.is_none() {
-            let config = self.with_submission_override(self.draft_config());
+            let mut config = self.with_submission_override(self.draft_config());
+            // 跟进模式偏好只在建会话时写入默认值；之后以会话 config 为准（COMPOSER_PARITY.md）。
+            // 手机端不写，跟随桌面端设置。
+            if !self.phone_client.enabled {
+                if config.is_null() {
+                    config = json!({});
+                }
+                if let Some(obj) = config.as_object_mut() {
+                    obj.insert(
+                        "followupMode".into(),
+                        json!(crate::shared::followup_setting::preferred_followup_mode(cx)),
+                    );
+                }
+            }
             let mut first_input = self.with_submission_override(json!({"text":text}));
             if !attachments.is_empty() {
                 first_input["attachments"] = json!(attachments);

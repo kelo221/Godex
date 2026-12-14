@@ -52,6 +52,7 @@ pub(super) struct Agent {
     pub todos: Vec<PlanItem>,
     pub stop: Option<SubagentStop>,
     pub children: Vec<Self>,
+    pub native_row: Option<u64>,
 }
 
 impl Agent {
@@ -93,6 +94,17 @@ impl Agent {
         matches!(self.status.as_str(), "running" | "waiting" | "blocked")
     }
 
+    pub(super) fn failed(&self) -> bool {
+        matches!(self.status.as_str(), "failed" | "error")
+    }
+    pub(super) fn in_history(&self) -> bool {
+        // 原生会话会重放每次失败，沿用旧目录的置顶策略会挤掉当前任务。
+        if self.native_row.is_some() {
+            !self.live()
+        } else {
+            self.routine()
+        }
+    }
     pub(super) fn routine(&self) -> bool {
         matches!(self.status.as_str(), "success" | "completed" | "cancelled")
             && self.children.iter().all(Self::routine)
@@ -112,7 +124,52 @@ impl Agent {
     }
 }
 
+// 原生会话只有主线程中的任务行，不能按任务文本去重或向旧后端查询子会话。
+pub(super) fn native_agents(
+    root: &str,
+    c: &crate::conversation::model::ConversationState,
+) -> Vec<Agent> {
+    c.rows
+        .values()
+        .rev()
+        .filter_map(|row| {
+            let crate::conversation::model::Row::Subagent {
+                row_id,
+                subagent_type,
+                status,
+                summary_text,
+                ..
+            } = row
+            else {
+                return None;
+            };
+            Some(Agent {
+                parent: root.into(),
+                child: format!("native-{row_id}"),
+                native_row: Some(*row_id),
+                role: subagent_type.clone(),
+                title: subagent_type.clone(),
+                summary: (!summary_text.is_empty()).then(|| summary_text.clone()),
+                status: status.clone(),
+                ..Default::default()
+            })
+        })
+        .collect()
+}
+
 pub(super) fn project(state: &AppState, workspace: &str, root: &str) -> Vec<Agent> {
+    if crate::app::native_chat::is_native_id(root) {
+        if state.active.as_deref() != Some(root)
+            || state.active_ws_key().as_deref() != Some(workspace)
+        {
+            return vec![];
+        }
+        return state
+            .conversations
+            .get(root)
+            .map(|c| native_agents(root, c))
+            .unwrap_or_default();
+    }
     let Some(ws) = state.ws(workspace) else {
         return vec![];
     };

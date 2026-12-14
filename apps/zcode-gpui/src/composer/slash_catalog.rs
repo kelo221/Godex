@@ -29,7 +29,7 @@ pub(crate) fn parse_commands(value: &Value) -> Result<Vec<SlashCommand>, String>
 pub(crate) struct SlashCatalogReceipt {
     pub workspace: String,
     pub session: Option<String>,
-    generation: u64,
+    owner: (bool, u64),
     navigation: u64,
     revision: u64,
     replacement: u64,
@@ -37,7 +37,23 @@ pub(crate) struct SlashCatalogReceipt {
 }
 
 impl AppState {
+    fn slash_owner(&self, workspace: &str) -> Option<(bool, u64)> {
+        let ws = self.ws(workspace)?;
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.native_chat() {
+            return (!self.uses_agy()).then(|| (true, self.native_mode_epoch()));
+        }
+        (ws.started && ws.inbound.is_some()).then_some((false, ws.generation))
+    }
+
     pub(crate) fn active_slash_query(&self) -> Option<&QueryState<Vec<SlashCommand>>> {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.native_chat() {
+            if self.uses_agy() {
+                return None;
+            }
+            return self.native_threads.slash.get(&self.active_ws_key()?);
+        }
         self.ws(&self.active_ws_key()?)?
             .slash_catalogs
             .get(&self.active)
@@ -45,6 +61,10 @@ impl AppState {
 
     pub(crate) fn active_slash_commands(&self) -> Option<&[SlashCommand]> {
         let query = self.active_slash_query()?;
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.native_chat() {
+            return query.value.as_deref();
+        }
         (!query.loading && query.error.is_none())
             .then_some(query.value.as_deref())
             .flatten()
@@ -55,15 +75,12 @@ impl AppState {
             return None;
         }
         let workspace = self.active_ws_key()?;
-        let ws = self.ws(&workspace)?;
-        if !ws.started || ws.inbound.is_none() {
-            return None;
-        }
+        let owner = self.slash_owner(&workspace)?;
         let composer = self.composer.read(cx);
         Some(SlashCatalogReceipt {
             workspace,
             session: self.active.clone(),
-            generation: ws.generation,
+            owner,
             navigation: self.navigation_generation,
             revision: self.active_slash_query()?.revision,
             replacement: composer.replacement_generation,
@@ -81,9 +98,7 @@ impl AppState {
             && self.active_ws_key().as_deref() == Some(&receipt.workspace)
             && self.active == receipt.session
             && self.navigation_generation == receipt.navigation
-            && self.ws(&receipt.workspace).is_some_and(|ws| {
-                ws.started && ws.inbound.is_some() && ws.generation == receipt.generation
-            })
+            && self.slash_owner(&receipt.workspace) == Some(receipt.owner)
             && self
                 .active_slash_query()
                 .is_some_and(|q| q.revision == receipt.revision)
@@ -133,6 +148,10 @@ impl crate::app::root::RootView {
         use gpui::{IntoElement, ParentElement, Styled, div};
         let state = self.state.read(cx);
         filter_slash_commands(&[], state.composer.read(cx).text())?;
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if state.native_chat() && state.uses_agy() {
+            return None;
+        }
         let query = state.active_slash_query();
         let receipt = state.slash_catalog_receipt(cx);
         let label = crate::shared::i18n::label;

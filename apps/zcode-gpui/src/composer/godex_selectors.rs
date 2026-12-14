@@ -81,9 +81,13 @@ impl RenderOnce for LabelMenu {
 }
 
 pub(super) fn model(config: &EffectiveConfig, models: &[ModelOption], menu: Menu) -> AnyElement {
+    model_trigger("model-menu", model_text(config, models), menu)
+}
+
+pub(super) fn model_trigger(id: &'static str, text: String, menu: Menu) -> AnyElement {
     LabelMenu {
-        id: "model-menu",
-        text: model_text(config, models),
+        id,
+        text,
         color: TEXT,
         menu,
     }
@@ -91,9 +95,13 @@ pub(super) fn model(config: &EffectiveConfig, models: &[ModelOption], menu: Menu
 }
 
 pub(super) fn thought(config: &EffectiveConfig, menu: Menu) -> AnyElement {
+    effort_trigger("thought-menu", config.thought_display(), menu)
+}
+
+pub(super) fn effort_trigger(id: &'static str, text: String, menu: Menu) -> AnyElement {
     LabelMenu {
-        id: "thought-menu",
-        text: config.thought_display(),
+        id,
+        text,
         color: MUTED,
         menu,
     }

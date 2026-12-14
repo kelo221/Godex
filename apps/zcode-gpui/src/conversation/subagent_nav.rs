@@ -212,6 +212,10 @@ impl AppState {
     /// Close the subagent view and go up one level: to the parent subagent for
     /// a nested Explore, else back to the main conversation.
     pub fn close_subagent(&mut self, cx: &mut Context<Self>) {
+        if self.pop_worker() {
+            cx.notify();
+            return;
+        }
         let parent = self
             .viewing_child
             .as_ref()
@@ -231,7 +235,25 @@ impl AppState {
 
     /// Leave the child view (also on session or workspace switch) and release
     /// the child's subscription and mirror.
+    fn pop_worker(&mut self) -> bool {
+        // 本地投影没有远程订阅，逐层返回时保留父视图。
+        let Some(child) = self
+            .viewing_child
+            .as_ref()
+            .filter(|id| id.starts_with("godex-worker:"))
+        else {
+            return false;
+        };
+        self.conversations.remove(child);
+        self.viewing_child = self
+            .child_owner
+            .remove(child)
+            .map(|(_, p)| p)
+            .filter(|p| p.starts_with("godex-worker:"));
+        true
+    }
     pub fn clear_subagent_view(&mut self) {
+        while self.pop_worker() {}
         if let Some(child_sid) = self.viewing_child.take() {
             self.release_child(&child_sid);
         }

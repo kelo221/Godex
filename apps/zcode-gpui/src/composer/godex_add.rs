@@ -14,6 +14,26 @@ use gpui::{AnyElement, Context, IntoElement, ParentElement, Styled, div, px};
 
 impl RootView {
     pub(crate) fn godex_add(&self, cx: &mut Context<Self>) -> AnyElement {
+        if self.state.read(cx).native_chat() {
+            let agy = self.state.read(cx).uses_agy();
+            let root = cx.weak_entity();
+            return IconButton::new("composer-add", IconName::Plus)
+                .size(ControlSize::Sm)
+                .disabled(agy)
+                .tooltip(if agy {
+                    label("Text only", "仅支持文本")
+                } else {
+                    label(
+                        "Attach images, audio or video (sampled frames and supported audio)",
+                        "添加图片、音频或视频（采样帧及支持的音频）",
+                    )
+                })
+                .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
+                    let _ = root.update(cx, |v, cx| v.prompt_attach_files(cx));
+                })
+                .into_any_element();
+        }
         let root = cx.weak_entity();
         let state = self.state.clone();
         let menu = Popover::with_opener(

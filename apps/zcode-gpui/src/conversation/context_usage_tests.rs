@@ -71,7 +71,7 @@ fn breakdown_merges_sorts_and_drops_invalid() {
 }
 
 #[test]
-fn cache_rate_only_above_threshold() {
+fn cache_rate_includes_zero_and_low_rates_but_skips_invalid_or_missing_data() {
     let with_rate = |rate: f64| {
         ContextWindow::from_usage(&usage(json!({
             "usedTokens": 1, "maxTokens": 2, "autoCompactThresholdTokens": null,
@@ -79,7 +79,14 @@ fn cache_rate_only_above_threshold() {
         })))
         .unwrap()
     };
-    assert_eq!(with_rate(0.5).cache_label(), None);
+    assert_eq!(with_rate(0.).cache_label().as_deref(), Some("0%"));
+    assert_eq!(with_rate(0.5).cache_label().as_deref(), Some("50%"));
+    assert_eq!(with_rate(-0.1).cache_label(), None);
+    assert_eq!(with_rate(1.1).cache_label(), None);
+    let cw =
+        ContextWindow::from_usage(&usage(json!({"usedTokens":200435,"maxTokens":272000}))).unwrap();
+    assert_eq!(cw.cache_label(), None);
+    assert_eq!(cw.summary(false), "200.4K/272K (73.7%)");
     assert_eq!(with_rate(0.78).cache_label().as_deref(), Some("78%"));
     assert_eq!(with_rate(0.9234).cache_label().as_deref(), Some("92.3%"));
 }

@@ -7,23 +7,40 @@
 Godex is a native Rust desktop for coding with agents. It pairs a [GPUI](https://github.com/zed-industries/gpui) interface with a private build of the [OpenAI Codex app server](https://github.com/openai/codex) and includes an Android remote and a browser extension.
 
 > [!IMPORTANT]
-> **Migration preview.** You can sign in with ChatGPT, see your Codex usage and compare memories in the preview. **Sending a chat still uses the GCode runtime and its configured provider.** Signing in to Codex does not switch the model handling your messages. Keep using [legacy/gcode](https://github.com/kelo221/Godex/tree/legacy/gcode) if you want the last committed GCode version.
+> **Migration preview.** Desktop chats default to Codex through your ChatGPT account. You can also choose Antigravity through the official `agy` CLI. Both support text turns, follow-ups and Stop. Previous GCode chats and the phone client still use the compatibility runtime. The last committed GCode version is on [legacy/gcode](https://github.com/kelo221/Godex/tree/legacy/gcode).
 
 ## What you can try
 
 | In the desktop preview | What it does |
 | --- | --- |
-| **Settings → General → Godex account preview** | Choose **Check account**, then **Sign in** to use the native ChatGPT flow. Godex launches the pinned server privately and checks model availability. No separate Codex CLI installation is required. |
+| **Settings → Model settings** | Choose **Sign in** to use the native ChatGPT flow. Pick a model and reasoning effort from the account catalog here or in the composer. The preview checks the account at startup. No API key or separate Codex CLI installation is required. |
 | **Weekly limit** | The sidebar bar shows the percentage **remaining**. Hover to see the countdown and local reset time when Codex supplies them. |
+| **Plan** | Toggle **Plan** beside the approval menu or enter `/plan` followed by a task. Codex can inspect files and ask questions. Switch Plan off to restore this chat's permissions for implementation. |
+| **Permissions** | **Ask for approval** allows workspace edits and prompts for actions like external edits and network access. **Approve for me** uses Codex auto-review. **Full access** removes file and network restrictions after confirmation for this chat. New chats default to **Ask for approval**. |
+| **Follow-ups** | While Codex is running, choose Steer or Queue in General settings. Ctrl+Enter (Cmd+Enter on macOS) reverses the choice for one message. Queued messages run in order after successful completion. Pending drafts live in this app session. |
+| **Explorers** | Configure **Settings → Subagents → Explore** before starting a new Codex chat. Up to four read-only tasks can run per turn. Each Codex task needs **Allow once**. Without an available selection, exploration is disabled. Older threads keep their original tools and must pass the same checks. |
+| **Voice and code search** | Enable Voice or Code search in Settings, then start a new desktop Codex chat. The main agent can use `Speak` for spoken updates and FFF 0.12.0 for `FindFiles` and `SearchCode`. Existing threads keep their original tool list. See the [tool comparison](docs/superpowers/godex-tool-audit.md). |
+| **Antigravity** | Refresh the installed CLI's [models and quota](#antigravity) independently of ChatGPT. Use it for direct chats or enable a Codex delegate. |
 | **Settings → Memory** | Compare supported notes from your existing Codex home, review differences and import selected missing memories into Godex. Conflicts stay available for review. |
-| **Tasks** | Open an existing desktop chat and expand the checklist above the composer. Add, reorder, edit or check off tasks. Unfinished steps and reported subagent work persist per conversation and are included as context on follow-ups. |
+| **Tasks** | Open an existing desktop chat and select **Tasks** in the right panel. Add, reorder, edit or check off tasks. Unfinished steps and reported subagent work persist per conversation. New Codex chats mark reported work **Needs check** until the agent links each task to an observed check. Hover a **Verified** task for its evidence. Godex can spend one additional turn on review before pausing and restoring queued drafts. |
+| **Desktop tools** | In a new Codex chat, ask for a model list or agy quota, task board updates, diagnostics, session history, a chat rename, or saved workflow and run details. One-shot reminders appear in the chat while Godex stays open. See [tool coverage](docs/superpowers/godex-tool-audit.md) for permissions and limitations. |
 | **Agents and activity** | Inspect running agents in a side panel. Quiet mode folds routine activity while keeping plans, questions and replies visible. The interface uses Geist and the Nosferatu palette. |
 
 The [Android remote](apps/zcode-gpui-android/README.md) connects to your desktop. The [browser extension](apps/zcode-browser-extension/README.md) works with the native browser host. Both retain their existing installation IDs.
 
+### Antigravity
+
+1. If you already use `agy`, keep your current login. Otherwise install the Antigravity CLI and run `agy login` in a terminal.
+2. In **Settings → Model settings → Antigravity**, choose **Refresh**. The app reads `agy models` and `agy usage --json`. Hover a quota bar for its countdown and local reset time when available.
+3. For a direct chat, choose an Antigravity model in the new chat's composer. Each variant includes its advertised reasoning level. The provider stays fixed for that chat. Godex can resume an agy session for follow-ups in this window. Reopening its history after restarting Godex is still pending.
+4. For parallel explorers, set **Subagents → Explore** to Antigravity Gemini 4 Hydrogen with **Low** effort. Explorer checks the saved variant automatically when called. Keep a ChatGPT model in the composer. Each explorer uses its own sandboxed session with only the assigned task. Direct chat and the delegate switch remain independent.
+5. To let Codex request a second opinion, select the Antigravity model in Settings and enable **Allow Codex to delegate** before starting a new Codex chat. Codex may send one task per turn to that model in the same workspace. The transcript shows its model, task and status. Changing the Antigravity model or closing the window turns delegation off.
+
+Direct chats, Antigravity explorers and delegates run through `agy acp` in sandboxed Plan mode. Only Antigravity explorers may receive one-time permission for a query-only `codegraph_explore` call on the configured `codegraph` server. Godex denies other Antigravity permission requests. The CLI controls its own tools and account. Godex does not copy tokens, rotate accounts or retry a failed request with a different provider. Antigravity tasks use your Antigravity quota.
+
 ### What still runs separately
 
-The Rust integration tests exercise restricted Codex agent threads and TypeScript Code Mode with the Codex V8 host. Live Codex chat, approvals, nested agent orchestration and Code Mode still need to be connected to the desktop conversation loop. Workflow, plugin, memory and secret handling need parity checks before switching over. See the [migration specification](docs/superpowers/specs/2026-12-14-godex.md) and [preview acceptance checklist](docs/superpowers/godex-preview-test.md).
+The Rust integration tests exercise restricted Codex agent threads and TypeScript Code Mode with the Codex V8 host. Godex supports one-time command and file approvals. Native desktop chats still lack persistent approval rules, attachments, slash commands beyond `/plan`, nested agent orchestration and Code Mode. Workflow, plugin, memory and secret handling need parity checks before switching over. See the [migration specification](docs/superpowers/specs/2026-12-14-godex.md) and [preview acceptance checklist](docs/superpowers/godex-preview-test.md).
 
 ## Run the preview from source
 
@@ -37,7 +54,7 @@ bun run build:godex-backend
 bun run dev:godex-account
 ```
 
-This opens General settings. For compatibility chat, also [build the GCode workspace packages](apps/zcode-gpui/README.md#bun-source-setup) and configure a provider in Model settings. The plain `bun run dev:gpui` command starts the compatibility build without the preview controls.
+This opens General settings. Sign in, then open Model settings or start a new chat. For legacy chat, also [build the GCode workspace packages](apps/zcode-gpui/README.md#bun-source-setup). The plain `bun run dev:gpui` command starts the compatibility build with the previous provider editor.
 
 The preview uses a separate Codex home under `%LOCALAPPDATA%\Godex\codex` on Windows or `~/.godex/codex` elsewhere. Sign in separately, even if you already use the Codex app. Existing GCode conversations and settings stay in their original store.
 

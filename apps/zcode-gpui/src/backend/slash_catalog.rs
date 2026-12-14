@@ -9,6 +9,13 @@ impl AppState {
         if self.is_read_only_view() {
             return;
         }
+        if self.native_composer() {
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            if self.native_chat() && !self.uses_agy() {
+                self.ensure_native_slash(refresh, cx);
+            }
+            return;
+        }
         let Some(key) = self.active_ws_key() else {
             return;
         };

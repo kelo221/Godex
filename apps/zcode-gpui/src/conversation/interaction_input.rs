@@ -116,9 +116,16 @@ impl RootView {
                 .insert(qi, text);
         }
         let live = shown.map(|pi| pi.interaction_id.as_str());
-        self.interaction_input
-            .drafts
-            .retain(|iid, _| Some(iid.as_str()) == live);
+        // 切换会话或插入权限请求只会暂时隐藏问题，仍待答的卡片应保留输入。
+        let state = self.state.read(cx);
+        self.interaction_input.drafts.retain(|iid, _| {
+            Some(iid.as_str()) == live
+                || state.conversations.values().any(|chat| {
+                    chat.pending_interactions
+                        .iter()
+                        .any(|pi| &pi.interaction_id == iid)
+                })
+        });
         let text = key
             .as_ref()
             .and_then(|(iid, qi)| self.interaction_input.drafts.get(iid)?.get(qi).cloned())
@@ -202,10 +209,22 @@ impl RootView {
         let typed: HashMap<usize, String> = (0..pi.questions.len())
             .map(|qi| (qi, self.typed_text(&iid, qi, cx)))
             .collect();
-        self.clear_interaction_drafts(&iid, cx);
         let answer = questions_answer(&pi.questions, &picks, &typed);
         self.state
             .update(cx, |app, cx| app.resolve_interaction(&iid, answer, cx));
+        // 异步问题投递失败时卡片仍在，保留选项和自定义答案供重试。
+        if !self
+            .state
+            .read(cx)
+            .active_conversation()
+            .is_some_and(|chat| {
+                chat.pending_interactions
+                    .iter()
+                    .any(|pi| pi.interaction_id == iid)
+            })
+        {
+            self.clear_interaction_drafts(&iid, cx);
+        }
     }
 
     /// Approve a plan, carrying any typed text along as approval notes.

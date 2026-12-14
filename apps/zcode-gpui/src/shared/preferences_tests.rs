@@ -69,6 +69,29 @@ fn consecutive_mutations_preserve_external_fields_and_recent_projects() {
     assert_eq!(committed.ui_font_size, Some(18.0));
     assert_eq!(committed.recent_projects.unwrap(), ["project"]);
     assert_eq!(committed.extra["unmodeled"]["kept"], true);
+    assert_eq!(
+        committed.extra["lastActiveWorkspace"]["workspacePath"],
+        "project"
+    );
+    let choice = crate::shared::settings::NativeChoice {
+        plan: true,
+        approval: "full".into(),
+    };
+    let result = persist_change(
+        &file,
+        || true,
+        PreferenceChange::NativeMode("project".into(), Some("thread".into()), choice.clone()),
+    )
+    .unwrap();
+    assert_eq!(result.gpui_native_modes["project"]["thread"], choice);
+    assert_ne!(result.gpui_native_modes["project"][""].approval, "full");
+    let disk = std::fs::read_to_string(crate::shared::settings::gpui_settings_path(&file)).unwrap();
+    assert!(disk.contains("gpuiNativeModes"));
+    assert!(
+        !std::fs::read_to_string(&file)
+            .unwrap()
+            .contains("gpuiNativeModes")
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

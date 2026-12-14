@@ -90,6 +90,11 @@ fn task_controls_keep_edits_scoped_and_leave_the_chat_draft_alone() {
         s.composer.update(cx, |c, _| c.set_text("unsent draft"));
     });
     let mut window = app.open_window(|_, cx| RootView::new(state.clone(), cx));
+    window.update(|view, _, cx| {
+        view.dock_open = true;
+        view.dock_tab = crate::app::dock::DockTab::Tasks;
+        cx.notify();
+    });
     window.simulate_resize(size(px(1320.), px(900.)));
     window.update(|_, window, cx| window.bounds_changed(cx));
     click(&mut app, &mut window, "task-add");

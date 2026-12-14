@@ -51,7 +51,7 @@ impl AppState {
             Some(c) => c.subscribed,
             None => return,
         };
-        if !subscribed {
+        if !subscribed || super::commands::is_native_id(&sid) {
             return;
         }
         let Some(ws) = self.ws_mut(&ws_key) else {
@@ -102,6 +102,9 @@ impl AppState {
         let (Some(sid), Some(ws_key)) = (sid, ws_key) else {
             return;
         };
+        if super::commands::is_native_id(&sid) {
+            return;
+        }
         let (before, subscribed) = match self.conversations.get(&sid) {
             Some(c) if c.has_more_history() => (c.loaded_first_row_id(), c.subscribed),
             _ => return,

@@ -53,7 +53,6 @@ pub struct RootView {
     pub(crate) commit_input: Entity<Composer>,
     pub(crate) files: FilesState,
     pub(crate) term: TermPane,
-    /// Phase of the last render; a completed turn refreshes git status.
     last_phase: String,
     auto_opened_this_turn: bool,
     last_plan_present: bool,
@@ -95,7 +94,13 @@ impl RootView {
             .global::<crate::shared::preferences::PreferenceOwner>()
             .0
             .clone();
-        cx.observe(&preferences, |_, _, cx| cx.notify()).detach();
+        cx.observe(&preferences, |this, _, cx| {
+            // 跟进模式偏好提交后立刻写入运行中的会话（backend/followup_sync.rs，幂等）。
+            this.state
+                .update(cx, |s, cx| s.reconcile_followup_modes(cx));
+            cx.notify()
+        })
+        .detach();
         let composer = state.read(cx).composer.clone();
         let (list_state, follow_bottom) = crate::transcript::list::new_list_state();
         let commit_input = cx.new(|cx| Composer::new_single_line("Commit message", cx));
@@ -175,6 +180,10 @@ impl Render for RootView {
         let title: SharedString = match (&active_sid, is_draft, is_read_only) {
             (_, _, true) => "Subagent (read-only)".into(),
             (None, _, _) => "New task".into(),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            (Some(id), _, _) if state.native_threads.has(id) => {
+                state.native_threads.title(id).into()
+            }
             (Some(sid), _, _) => {
                 let title = state
                     .workspaces
@@ -220,12 +229,21 @@ impl Render for RootView {
                 &mut self.os_lifecycle.last_saved_bounds,
             );
             crate::app::os_lifecycle::sync_keep_awake(&mut self.os_lifecycle.keep_awake, running);
-            crate::app::os_lifecycle::check_turn_completion_notification(
-                &self.last_phase,
-                &phase,
-                &title,
-                window.is_window_active(),
-            );
+            // 原生完成通知由所属轮次发送。切换到已完成的会话不是新的完成事件。
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            let native = active_sid
+                .as_deref()
+                .is_some_and(|id| state.native_threads.has(id));
+            #[cfg(not(all(feature = "godex-preview", not(target_os = "android"))))]
+            let native = false;
+            if !native {
+                crate::app::os_lifecycle::check_turn_completion_notification(
+                    &self.last_phase,
+                    &phase,
+                    &title,
+                    window.is_window_active(),
+                );
+            }
         }
         let composer = state.composer.clone();
         let first_row_id = state
@@ -241,7 +259,11 @@ impl Render for RootView {
             .filter(|c| c.phase == "error")
             .and_then(|c| c.last_error.clone());
         let errors: Vec<String> = state.errors.iter().cloned().collect();
-        let plan = state.active_conversation().and_then(|c| c.plan.clone());
+        let plan = state.review_progress();
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let native_progress = state.native_chat();
+        #[cfg(not(all(feature = "godex-preview", not(target_os = "android"))))]
+        let native_progress = false;
         let pending_interactions = state
             .active_conversation()
             .map(|c| c.pending_interactions.clone())
@@ -250,7 +272,6 @@ impl Render for RootView {
         let intent = state.composer_intent.clone();
         self.sync_list(row_count, first_row_id, cx);
         let rows_empty = row_count == 0;
-        // Auto-refresh the Review pane when a turn finishes writing files.
         if self.last_phase != phase {
             if crate::conversation::model::phase_is_active(&phase)
                 && !crate::conversation::model::phase_is_active(&self.last_phase)
@@ -258,9 +279,9 @@ impl Render for RootView {
                 self.auto_opened_this_turn = false;
             }
             if phase == "completedSuccess" {
-                // Collapse the plan capsule once its work is done; the user
-                // can re-expand it. Also refresh the Review pane if open.
-                self.plan_expanded = false;
+                if !native_progress {
+                    self.plan_expanded = false;
+                }
                 if self.dock_open {
                     self.refresh_git(cx);
                 }
@@ -269,7 +290,11 @@ impl Render for RootView {
         }
         // Auto-open once per plan turn and respect a manual close.
         let plan_present = plan.as_ref().is_some_and(|p| !p.items.is_empty());
+        if native_progress && plan_present && !self.last_plan_present {
+            self.plan_expanded = true;
+        }
         if plan_present
+            && !(native_progress && self.dock_open)
             && !self.last_plan_present
             && !self.auto_opened_this_turn
             && self.desktop_tools(cx)

@@ -61,7 +61,25 @@ fn target(id: &str, el: impl IntoElement) -> Div {
 }
 
 impl RootView {
+    pub(crate) fn open_native_worker(
+        &mut self,
+        ws: &str,
+        parent: &str,
+        row: u64,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self
+            .state
+            .update(cx, |s, cx| s.enter_worker(ws, parent, row, cx))
+        {
+            window.focus(&self.settings.focus, cx);
+        }
+    }
     pub(crate) fn agents_pane(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        self.agents_content(false, cx)
+    }
+    pub(crate) fn agents_content(&mut self, embedded: bool, cx: &mut Context<Self>) -> AnyElement {
         let state = self.state.read(cx);
         let Some((workspace, root)) = state.active_ws_key().zip(state.active.clone()) else {
             self.agent_dock = Default::default();
@@ -72,11 +90,14 @@ impl RootView {
                 .into_any_element();
         };
         self.agent_dock.sync(&workspace, &root);
-        self.state
-            .update(cx, |s, cx| s.ensure_subagent_directory(false, false, cx));
+        let native = crate::app::native_chat::is_native_id(&root);
+        if !native {
+            self.state
+                .update(cx, |s, cx| s.ensure_subagent_directory(false, false, cx));
+        }
         let agents = project(self.state.read(cx), &workspace, &root);
         for agent in &agents {
-            if may_nest(&agent.role) {
+            if !native && may_nest(&agent.role) {
                 self.state.update(cx, |s, cx| {
                     s.ensure_nested_subagents(&agent.child, agent.live(), cx)
                 });
@@ -98,6 +119,14 @@ impl RootView {
             self.agent_dock.selected = None;
             self.agent_list(&workspace, &root, &agents, cx)
         };
+        if embedded {
+            return content
+                .flex_none()
+                .w_full()
+                .text_color(rgb(TEXT))
+                .text_size(px(ui_size(13.)))
+                .into_any_element();
+        }
         div()
             .id(SharedString::from(format!(
                 "agents-scroll-{}",
@@ -119,14 +148,16 @@ impl RootView {
         agents: &[Agent],
         cx: &mut Context<Self>,
     ) -> Div {
+        let native = crate::app::native_chat::is_native_id(root);
         let directory = self
             .state
             .read(cx)
             .ws(workspace)
+            .filter(|_| !native)
             .and_then(|ws| ws.subagent_directories.get(root));
         let loading = directory.is_some_and(|d| d.loading);
         let more = directory.is_some_and(|d| d.next_cursor.is_some());
-        let completed = agents.iter().filter(|a| a.routine()).count();
+        let completed = agents.iter().filter(|a| a.in_history()).count();
         let mut list = div()
             .flex()
             .flex_col()
@@ -138,16 +169,27 @@ impl RootView {
                     .items_center()
                     .justify_between()
                     .px_2()
-                    .child(heading(label("Agent activity", "智能体活动")))
-                    .child(
-                        action("agents-refresh", label("Refresh", "刷新"))
-                            .disabled(loading)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.state.update(cx, |s, cx| {
-                                    s.ensure_subagent_directory(true, false, cx)
-                                })
-                            })),
-                    ),
+                    .child(heading(if native && !agents.is_empty() {
+                        format!(
+                            "{} · {} {}",
+                            label("Agent activity", "智能体活动"),
+                            agents.iter().filter(|a| a.live()).count(),
+                            label("running", "运行中")
+                        )
+                    } else {
+                        label("Agent activity", "智能体活动").to_string()
+                    }))
+                    .when(!native, |el| {
+                        el.child(
+                            action("agents-refresh", label("Refresh", "刷新"))
+                                .disabled(loading)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.state.update(cx, |s, cx| {
+                                        s.ensure_subagent_directory(true, false, cx)
+                                    })
+                                })),
+                        )
+                    }),
             )
             .when_some(directory.and_then(|d| d.error.clone()), |el, error| {
                 el.child(div().px_2().text_color(rgb(DANGER)).child(error))
@@ -161,38 +203,51 @@ impl RootView {
                 )
             })
             .when(agents.is_empty() && !loading, |el| {
-                el.child(
-                    div()
-                        .px_2()
-                        .py_4()
-                        .text_color(rgb(MUTED))
-                        .child(label("No agents in this conversation", "此对话暂无智能体")),
-                )
+                el.child(div().px_2().py_4().text_color(rgb(MUTED)).child(
+                    if root.starts_with("godex-agy:") {
+                        label(
+                            "Direct Antigravity chats do not provide subagent history.",
+                            "Antigravity 未提供子智能体活动记录。",
+                        )
+                    } else if native {
+                        label(
+                            "No agent activity recorded in this chat",
+                            "当前聊天没有智能体活动记录",
+                        )
+                    } else {
+                        label("No agents in this conversation", "此对话暂无智能体")
+                    },
+                ))
             });
-        for agent in agents.iter().filter(|a| !a.routine()) {
+        for agent in agents.iter().filter(|a| !a.in_history()) {
             list = list.child(self.agent_group(workspace, agent, cx));
         }
         if completed > 0 {
             let expanded = self.agent_dock.completed;
+            let mut title = format!("{} · {completed}", label("Finished", "已结束"));
+            let failed = agents
+                .iter()
+                .filter(|a| a.native_row.is_some() && a.failed())
+                .count();
+            if failed > 0 {
+                title.push_str(&format!(" · {failed} {}", label("failed", "失败")));
+            }
             list = list.child(
                 div().border_t_1().border_color(rgb(BORDER)).pt_1().child(
-                    action(
-                        "agents-completed",
-                        format!("{} · {completed}", label("Finished", "已结束")),
-                    )
-                    .icon(if expanded {
-                        IconName::ChevronDown
-                    } else {
-                        IconName::ChevronRight
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.agent_dock.completed = !this.agent_dock.completed;
-                        cx.notify();
-                    })),
+                    action("agents-completed", title)
+                        .icon(if expanded {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.agent_dock.completed = !this.agent_dock.completed;
+                            cx.notify();
+                        })),
                 ),
             );
             if expanded {
-                for agent in agents.iter().filter(|a| a.routine()) {
+                for agent in agents.iter().filter(|a| a.in_history()) {
                     list = list.child(self.agent_group(workspace, agent, cx));
                 }
             }

@@ -11,14 +11,21 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::time::{Duration, timeout};
 use url::Url;
 
+pub(crate) mod desktop;
+pub(crate) mod explorer;
+pub(crate) mod history;
+pub(crate) mod media;
+pub(crate) mod questions;
 #[cfg(test)]
 mod tests;
+mod transport;
+pub(crate) mod turn;
 
 const MAX_REPLY: u64 = 16 * 1024 * 1024;
 const RPC_TIMEOUT: Duration = Duration::from_secs(30);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
-/// One private process generation. The bridge exposes no turn submission.
+/// One private process generation. Only one request owner may read at a time.
 pub struct Server {
     child: Child,
     connection: Connection<ChildStdout, ChildStdin>,
@@ -26,10 +33,37 @@ pub struct Server {
 }
 
 struct Connection<R, W> {
+    media: Vec<PathBuf>,
+
+    desktop: desktop::DesktopTools,
+    explorer: Option<explorer::Host>,
     input: W,
     output: BufReader<R>,
     session: Session,
+    followups: Option<tokio::sync::mpsc::UnboundedReceiver<crate::Followup>>,
     poisoned: bool,
+}
+
+#[cfg(windows)]
+async fn windows_powershell() -> Option<PathBuf> {
+    // Store 的 WindowsApps\pwsh.exe 是执行别名，受限令牌启动它会报
+    // CreateProcessAsUserW 错误 5。上游仅为提权沙箱和 MXC 替换别名。
+    // 用原生桌面端的 shell 覆盖项选择独立安装，保留 PATH 和沙箱权限。
+    for (base, exe) in [
+        ("ProgramFiles", r"PowerShell\7\pwsh.exe"),
+        (
+            "SystemRoot",
+            r"System32\WindowsPowerShell\v1.0\powershell.exe",
+        ),
+    ] {
+        if let Some(dir) = std::env::var_os(base) {
+            let path = PathBuf::from(dir).join(exe);
+            if path.is_absolute() && tokio::fs::metadata(&path).await.is_ok_and(|m| m.is_file()) {
+                return Some(path);
+            }
+        }
+    }
+    None
 }
 
 impl Server {
@@ -75,11 +109,20 @@ impl Server {
             }
         }
         #[cfg(windows)]
-        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        {
+            if let Some(shell) = windows_powershell().await {
+                command.env("CODEX_POWERSHELL_PATH", shell);
+            }
+            // command/exec 从进程配置读取沙箱级别，线程级覆盖不会传递给独立命令。
+            command
+                .creation_flags(0x08000000) // CREATE_NO_WINDOW
+                .args(["-c", r#"windows.sandbox="unelevated""#]);
+        }
         let mut child = command
             .env("CODEX_HOME", &home)
             .current_dir(data)
-            .args(["--listen", "stdio://", "--session-source", "godex"])
+            // 上游 thread/list 不支持按自定义来源筛选，使用原生 appServer 来源。
+            .args(["--listen", "stdio://", "--session-source", "app-server"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -93,7 +136,8 @@ impl Server {
             .stdout
             .take()
             .ok_or_else(|| Error::other("Missing server stdout"))?;
-        let connection = Connection::initialize(output, input, home).await?;
+        let mut connection = Connection::initialize(output, input, home).await?;
+        connection.explorer = Some(explorer::Host::new(bundle, data));
         Ok(Self {
             child,
             connection,
@@ -113,6 +157,46 @@ impl Server {
 
     pub async fn catalog(&mut self) -> Result<Catalog> {
         self.connection.catalog().await
+    }
+
+    // 可继续的审查员使用独立持久线程；恢复时重新校验账号、身份和所有只读限制。
+    async fn worker_thread(
+        &mut self,
+        workspace: &Path,
+        profile: &Delegation,
+        resume: Option<String>,
+    ) -> Result<StartedChild> {
+        let path = tokio::fs::canonicalize(workspace).await?;
+        let root = dunce::simplified(&path);
+        let cwd = root
+            .to_str()
+            .ok_or_else(|| Error::other("Invalid workspace"))?;
+        let child = profile.child(&self.catalog().await?, None, true)?;
+        let mut params = child.start_params(cwd);
+        let method = if let Some(id) = &resume {
+            self.connection.check_worker(id, root).await?;
+            let fields = params.as_object_mut().unwrap();
+            for key in ["ephemeral", "dynamicTools", "cwd"] {
+                fields.remove(key);
+            }
+            params["threadId"] = json!(id);
+            params["excludeTurns"] = json!(true);
+            "thread/resume"
+        } else {
+            params["ephemeral"] = json!(false);
+            params["threadSource"] = json!("subagent");
+            "thread/start"
+        };
+        let request = self.connection.session.request(method, params)?;
+        let reply = self.connection.rpc(request).await?;
+        let started = child.verify_persistence(&reply, root.into(), None, false)?;
+        if resume.is_some_and(|id| id != started.id)
+            || reply["thread"]["threadSource"] != "subagent"
+            || reply["modelProvider"] != "openai"
+        {
+            return Err(Error::other("Worker identity mismatch"));
+        }
+        Ok(started)
     }
 
     /// Host-only admission of a first-level child. No turn is started.
@@ -212,90 +296,17 @@ impl<R: AsyncRead + Unpin, W: AsyncWrite + Unpin> Connection<R, W> {
             input,
             output: BufReader::new(output),
             session: Session::new(home),
+            desktop: Default::default(),
+            media: vec![],
+            followups: None,
             poisoned: false,
+            explorer: None,
         };
         let init = server.session.initialize()?;
         let response = server.rpc(init).await?;
         let ready = server.session.accept_initialization(&response)?;
         timeout(RPC_TIMEOUT, server.send(&ready)).await??;
         Ok(server)
-    }
-
-    async fn send(&mut self, message: &Value) -> Result<()> {
-        let mut bytes = serde_json::to_vec(message)?;
-        bytes.push(b'\n');
-        self.input.write_all(&bytes).await?;
-        self.input.flush().await
-    }
-
-    async fn read_message(&mut self) -> Result<Value> {
-        let mut buf = Vec::new();
-        (&mut self.output)
-            .take(MAX_REPLY)
-            .read_until(b'\n', &mut buf)
-            .await?;
-        if buf.last() != Some(&b'\n') {
-            return Err(Error::other("Incomplete or oversized server response"));
-        }
-        serde_json::from_slice(&buf).map_err(|_| Error::other("Invalid server JSON"))
-    }
-
-    // The preview has no turn or approval UI. Reject server requests, even
-    // when their ID overlaps a client request or their method looks like an event.
-    async fn receive(&mut self) -> Result<Value> {
-        loop {
-            let message = self.read_message().await?;
-            if message.get("method").is_some()
-                && let Some(id) = message.get("id")
-            {
-                self.send(
-                    &json!({"id":id,"error":{"code":-32601,"message":"Unsupported during setup"}}),
-                )
-                .await?;
-                continue;
-            }
-            return Ok(message);
-        }
-    }
-
-    async fn rpc(&mut self, request: Value) -> Result<Value> {
-        if std::mem::replace(&mut self.poisoned, true) {
-            return Err(Error::other("Reconnect after interrupted request"));
-        }
-        let reply = timeout(RPC_TIMEOUT, async {
-            self.send(&request).await?;
-            loop {
-                let message = self.receive().await?;
-                if message.get("method").is_some() {
-                    continue;
-                }
-                if message["id"] != request["id"] {
-                    return Err(Error::other("Unexpected response ID"));
-                }
-                if let Some(error) = message.get("error") {
-                    // 匹配请求的完整 RPC 错误不会破坏流边界，额度查询失败后仍可读取模型。
-                    if error["code"].is_i64()
-                        && error["message"].is_string()
-                        && message.get("result").is_none()
-                    {
-                        self.poisoned = false;
-                    }
-                    return Err(Error::other(format!(
-                        "{} failed (code {})",
-                        request["method"],
-                        error["code"].as_i64().unwrap_or(-1)
-                    )));
-                }
-                return message
-                    .get("result")
-                    .cloned()
-                    .ok_or_else(|| Error::other("Missing RPC result"));
-            }
-        })
-        .await
-        .map_err(|_| Error::other("Server response timed out"))??;
-        self.poisoned = false;
-        Ok(reply)
     }
 
     async fn rate_limits(&mut self) -> Result<RateLimits> {

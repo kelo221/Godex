@@ -45,6 +45,10 @@ impl AppState {
             workspaces: vec![WorkspaceHandle::new(std::env::temp_dir(), vec![])],
             #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
             tasks: Default::default(),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            native: Default::default(),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            native_threads: Default::default(),
             active_workspace: None,
             navigation_generation: 0,
             plugin_prompt_applied: 0,

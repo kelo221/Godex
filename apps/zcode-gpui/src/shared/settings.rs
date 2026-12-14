@@ -16,6 +16,8 @@ pub use crate::shared::settings_error::SettingsError;
 /// write (never `null`), and unmodeled keys round-trip through `extra`.
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct AppSettings {
+    #[serde(skip)]
+    pub(crate) gpui_native_modes: NativeModes,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub locale: Option<String>,
     #[serde(
@@ -107,6 +109,13 @@ pub struct AppSettings {
         rename = "gpuiCodemode"
     )]
     pub gpui_codemode: Option<String>,
+    /// GPUI-only default follow-up delivery (`guide` | `queue`); absent means `guide`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "gpuiFollowupMode"
+    )]
+    pub gpui_followup_mode: Option<String>,
     /// GPUI-only model and thinking level of the last accepted message; seeds new drafts.
     #[serde(
         default,
@@ -324,6 +333,30 @@ pub(crate) fn update_settings_checked_at(
         )?;
     }
     Ok(())
+}
+
+// 空键只保存工作区草稿默认值，完全访问只能恢复到已确认的同一会话。
+pub(crate) type NativeModes =
+    std::collections::BTreeMap<String, std::collections::BTreeMap<String, NativeChoice>>;
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub(crate) struct NativeChoice {
+    pub plan: bool,
+    pub approval: String,
+}
+
+impl NativeChoice {
+    pub(crate) fn record(&self, modes: &mut NativeModes, ws: &str, sid: Option<&str>) {
+        let project = modes.entry(ws.to_owned()).or_default();
+        let mut draft = self.clone();
+        if draft.approval == "full" {
+            draft.approval = "ask".into();
+        }
+        project.insert(String::new(), draft);
+        if let Some(id) = sid.filter(|id| !id.is_empty()) {
+            project.insert(id.to_owned(), self.clone());
+        }
+    }
 }
 
 #[cfg(test)]

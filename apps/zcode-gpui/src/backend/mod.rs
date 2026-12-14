@@ -21,6 +21,7 @@ mod credential_cipher_rpc;
 pub(crate) mod events;
 mod exit_notice;
 pub(crate) mod flow_cmds;
+mod followup_sync;
 mod goal_submission;
 pub(crate) mod graceful_stop;
 pub(crate) mod inspection;

@@ -6,6 +6,11 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./diagnostics": {
+      "types": "./dist/zcode-protocol/diagnostics-manager.d.ts",
+      "bun": "./src/zcode-protocol/diagnostics-manager.ts",
+      "import": "./dist/zcode-protocol/diagnostics-manager.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

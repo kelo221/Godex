@@ -16,6 +16,7 @@ use std::path::PathBuf;
 impl RootView {
     /// Render the horizontal tray of attached files inside or above the composer.
     pub(crate) fn render_attachment_tray(
+        &self,
         composer: &gpui::Entity<crate::composer::input::Composer>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -56,6 +57,19 @@ impl RootView {
                                     )
                                     .to_string(),
                                 ),
+                                #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                                None if att.mime.starts_with("video/")
+                                    && self.state.read(cx).native_chat() =>
+                                {
+                                    (
+                                        att.file_name,
+                                        crate::shared::i18n::label(
+                                            "Sampled frames · audio if supported",
+                                            "采样帧 · 支持时附带音频",
+                                        )
+                                        .to_string(),
+                                    )
+                                }
                                 None => (att.file_name, format_bytes(att.bytes)),
                             };
                             let comp = comp_entity.clone();
@@ -183,18 +197,30 @@ impl RootView {
             };
 
             let bytes = metadata.len();
-            if bytes > ATTACHMENT_MAX_BYTES as u64 {
+            let mime = detect_mime_type(&file_name).to_string();
+            let limit = ATTACHMENT_MAX_BYTES as u64;
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            let limit = if self.state.read(cx).native_chat() && !self.state.read(cx).uses_agy() {
+                match mime.split('/').next() {
+                    Some("video") => 512 * 1024 * 1024,
+                    Some("audio") => 50 * 1024 * 1024,
+                    _ => limit,
+                }
+            } else {
+                limit
+            };
+            if bytes > limit {
                 self.state.update(cx, |s, _cx| {
                     s.push_error(format!(
-                        "Attachment '{}' ({}) exceeds 20 MB limit",
+                        "Attachment '{}' ({}) exceeds {} limit",
                         file_name,
-                        format_bytes(bytes)
+                        format_bytes(bytes),
+                        format_bytes(limit)
                     ));
                 });
                 continue;
             }
 
-            let mime = detect_mime_type(&file_name).to_string();
             let att = AttachmentRef {
                 reference: path.to_string_lossy().to_string(),
                 file_name,

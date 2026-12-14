@@ -266,6 +266,7 @@ pub fn render_plan_checklist(
                         let (icon, color) = match item.status.as_str() {
                             "completed" => ("✓", SUCCESS),
                             "inProgress" => ("●", ACCENT),
+                            "needs_check" => ("◷", ACCENT),
                             _ => ("○", MUTED),
                         };
                         div()
@@ -283,7 +284,18 @@ pub fn render_plan_checklist(
                                     } else {
                                         rgb(TEXT)
                                     })
-                                    .child(item.content.clone()),
+                                    .child(if item.status == "needs_check" {
+                                        format!(
+                                            "{} · {}",
+                                            item.content,
+                                            crate::shared::i18n::label(
+                                                "Awaiting verification",
+                                                "等待核验"
+                                            )
+                                        )
+                                    } else {
+                                        item.content.clone()
+                                    }),
                             )
                     })),
             )

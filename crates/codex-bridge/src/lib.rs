@@ -3,14 +3,21 @@ use serde_json::{Value, json};
 use std::io::{Error, Result};
 use std::path::PathBuf;
 
+pub mod agy;
 mod plan;
 mod rate_limits;
 pub use plan::{PlanStep, PlanUpdate, StepStatus};
 mod roles;
 mod server;
 pub use rate_limits::{RateLimitWindow, RateLimits};
-pub use roles::{Catalog, Child, Delegation, Role, StartedChild};
+pub use roles::{Catalog, CatalogModel, Child, Delegation, Role, StartedChild};
 pub use server::Server;
+pub use server::desktop::{DesktopCall, DesktopTools, SearchIndex};
+pub use server::explorer::{ExplorerProfile, NamedProfile};
+pub use server::history::{ThreadSummary, TurnText};
+pub use server::questions::McpPrompt;
+pub use server::questions::{AsyncQuestion, PlanQuestion};
+pub use server::turn::{ChatMode, Followup, TextEvent, TextTurn};
 
 #[derive(PartialEq, Eq, Debug)]
 pub enum Account {

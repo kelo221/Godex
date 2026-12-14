@@ -232,6 +232,7 @@ impl AppState {
         }
         if was_running != running || snapshot {
             updates.push(Update {
+                verification: self.native_review_supported(sid),
                 started: running,
                 ended: !running,
                 ..Default::default()
@@ -265,6 +266,70 @@ impl AppState {
         if let Some(board) = self.tasks.boards.get(&key) {
             board.attach(payload)
         }
+        true
+    }
+}
+
+impl AppState {
+    pub(crate) fn desktop_todos(
+        &mut self,
+        ws: &str,
+        sid: &str,
+        steps: Vec<Step>,
+        cx: &mut Context<Self>,
+    ) -> Result<Value, &'static str> {
+        let key = Key::new(ws, sid);
+        if self.tasks.failed.contains(&key) || self.tasks.loading.contains_key(&key) {
+            return Err("Task board unavailable or loading.");
+        }
+        // 后台会话不能通过当前选中的面板写入，沿用计划合并路径以保留手动覆盖。
+        if !steps.is_empty() {
+            self.observe_tasks(
+                key.clone(),
+                vec![Update {
+                    steps,
+                    ..Default::default()
+                }],
+                cx,
+            );
+            cx.notify();
+        }
+        let board = self.tasks.boards.get(&key).unwrap_or(&self.tasks.empty);
+        Ok(
+            serde_json::json!({"todos":board.items.iter().map(|t|serde_json::json!({"id":t.id,"content":t.text,"owner":t.owner,"requiresReview":t.requires_review(),"verifiedBy":t.proof,"status":if t.done {"completed"} else if t.awaiting {"needs_check"} else if t.active {"in_progress"} else {"pending"}})).collect::<Vec<_>>()}),
+        )
+    }
+}
+
+impl AppState {
+    pub(crate) fn has_review_board(&self, ws: &str, sid: &str) -> bool {
+        self.tasks
+            .boards
+            .get(&Key::new(ws, sid))
+            .is_some_and(|b| b.verification)
+    }
+
+    pub(crate) fn commit_review(
+        &mut self,
+        ws: &str,
+        sid: &str,
+        proof: &std::collections::BTreeMap<String, String>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let key = Key::new(ws, sid);
+        if self.tasks.failed.contains(&key) || self.tasks.loading.contains_key(&key) {
+            return false;
+        }
+        if !self
+            .tasks
+            .boards
+            .get_mut(&key)
+            .is_some_and(|b| b.verify(proof))
+        {
+            return false;
+        }
+        self.save_tasks(key, cx);
+        cx.notify();
         true
     }
 }

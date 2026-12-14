@@ -268,9 +268,7 @@ impl AppState {
         }
     }
 
-    /// Long pasted text (`composer::pasted_text`): an uploaded `text/plain`
-    /// attachment in a session, an owned temp file in a new-task draft, and
-    /// plain inline text while editing or renaming.
+    /// Native chats and edits use inline text. Compatibility sessions upload long pastes.
     pub(crate) fn start_text_paste(
         &mut self,
         text: String,
@@ -281,21 +279,20 @@ impl AppState {
         {
             return;
         }
-        if self.composer_intent != crate::conversation::msg_actions::ComposerIntent::Send {
-            self.composer
-                .update(cx, |composer, cx| composer.insert_at_caret(&text, cx));
-            return;
-        }
-        if text.len() > attachment::ATTACHMENT_MAX_BYTES {
+        let sending =
+            self.composer_intent == crate::conversation::msg_actions::ComposerIntent::Send;
+        if sending && text.len() > attachment::ATTACHMENT_MAX_BYTES {
             self.push_error("Pasted text must be at most 20 MiB".into());
             cx.notify();
             return;
         }
-        match self.paste_target(
-            replacement,
-            "Connect this chat before pasting long text",
-            cx,
-        ) {
+        if self.native_composer() || !sending {
+            self.composer
+                .update(cx, |composer, cx| composer.insert_at_caret(&text, cx));
+            return;
+        }
+        let offline = "Connect this chat before pasting long text";
+        match self.paste_target(replacement, offline, cx) {
             Some(Some(receipt)) => {
                 let kind = UploadKind::PastedText {
                     file_name: crate::composer::pasted_text::file_name_now(),
@@ -310,16 +307,26 @@ impl AppState {
         }
     }
 
-    /// Where a clipboard paste goes: `Some(Some(receipt))` uploads to the
-    /// active session, `Some(None)` is a new-task draft (local temp file),
-    /// `None` drops it (no workspace, or the chat is not connected). The phone
-    /// always uploads, to the desktop's staging endpoint.
+    /// A receipt stages the upload, Some(None) stores a local draft file, None rejects it.
     pub(super) fn paste_target(
         &mut self,
         replacement: u64,
         not_connected: &str,
         cx: &mut Context<Self>,
     ) -> Option<Option<UploadReceipt>> {
+        if self.native_composer() {
+            // 原生 Codex 通过本地路径发送，不能把剪贴板图片上传到旧会话。
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            if self.native_chat() && !self.uses_agy() {
+                return Some(None);
+            }
+            self.push_error(
+                crate::shared::i18n::label("This chat only accepts text.", "此聊天仅支持文本。")
+                    .into(),
+            );
+            cx.notify();
+            return None;
+        }
         let desktop_stage = self.phone_client.enabled;
         let session = match self.active.clone() {
             Some(session) => session,

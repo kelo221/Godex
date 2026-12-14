@@ -131,7 +131,12 @@ impl RootView {
             None
         };
 
-        let stop = if is_running {
+        // 原生任务标识只用于事件合并，不能发给旧后端的停止接口。
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let native = self.state.read(cx).native_chat();
+        #[cfg(not(all(feature = "godex-preview", not(target_os = "android"))))]
+        let native = false;
+        let stop = if is_running && !native {
             let state = self.state.read(cx);
             match state.active_conversation() {
                 Some(c) => c.subagent_stop_target(work_id.as_deref(), child_session_id.as_deref()),
@@ -148,9 +153,20 @@ impl RootView {
         // Inside a subagent's transcript this card is its nested Explore, owned by
         // the viewed subagent rather than the main session.
         let owner = self.state.read(cx).subagent_open_owner();
-        let open_button = child_session_id.as_ref().map(|sid| {
-            let sid_clone = sid.clone();
-            div()
+        // 嵌套卡片的行号只在当前子视图内唯一，不能始终用根会话查找。
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let scope = owner.clone().filter(|_| {
+            self.state
+                .read(cx)
+                .active
+                .as_deref()
+                .is_some_and(crate::app::native_chat::is_native_id)
+        });
+        #[cfg(not(all(feature = "godex-preview", not(target_os = "android"))))]
+        let scope: Option<(String, String)> = None;
+        let open_button = (scope.is_some() || child_session_id.is_some()).then(|| {
+            let sid_clone = child_session_id.clone();
+            let button = div()
                 .id(ElementId::NamedInteger("open-subagent".into(), r_id))
                 .px_2()
                 .py_0p5()
@@ -164,11 +180,21 @@ impl RootView {
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
-                    if let Some((workspace, parent)) = &owner {
-                        this.open_child_conversation(workspace, parent, &sid_clone, window, cx);
+                    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                    if let Some((ws, parent)) = &scope {
+                        this.open_native_worker(ws, parent, r_id, window, cx);
+                        return;
+                    }
+                    if let (Some((workspace, parent)), Some(child)) = (&owner, &sid_clone) {
+                        this.open_child_conversation(workspace, parent, child, window, cx);
                     }
                 }))
-                .child("Open")
+                .child(crate::shared::i18n::label("Open", "打开"));
+            let wrap = div().flex_none().child(button);
+            #[cfg(test)]
+            let wrap =
+                crate::app::test_support::track_children(wrap, vec![format!("open-native-{r_id}")]);
+            wrap
         });
 
         let id_chip = child_session_id
@@ -227,6 +253,8 @@ impl RootView {
                         .flex()
                         .items_center()
                         .gap_2()
+                        .min_w_0()
+                        .flex_1()
                         .child(div().w(px(7.)).h(px(7.)).rounded_full().bg(rgb(dot_color)))
                         .child(
                             div()
@@ -234,6 +262,8 @@ impl RootView {
                                 .text_size(px(ui_size(12.)))
                                 .font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(rgb(TEXT))
+                                .min_w_0()
+                                .truncate()
                                 .child(format!("{subagent_type} · {status}")),
                         )
                         .when_some(elapsed, |el, dur| {
@@ -263,9 +293,15 @@ impl RootView {
     pub(crate) fn subagent_back_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.state.read(cx);
         let child_sid = state.viewing_child.as_ref()?.clone();
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let child_sid = state.worker_view_title(&child_sid).unwrap_or(child_sid);
         let parent_title = state
             .parent_of_viewing_child()
             .and_then(|psid| {
+                #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                if let Some(title) = state.worker_view_title(&psid) {
+                    return Some(title);
+                }
                 state
                     .workspaces
                     .iter()

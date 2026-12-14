@@ -32,7 +32,7 @@ impl AppState {
         if method != "interaction/speak" {
             return false;
         }
-        let Some(window_active) = self.voice.as_ref().map(|v| v.window_active) else {
+        if self.voice.is_none() {
             return false;
         };
         let session_id = params
@@ -45,20 +45,8 @@ impl AppState {
             .unwrap_or("")
             .trim();
         let kind = params.get("kind").and_then(Value::as_str).unwrap_or("");
-        let settings = settings(cx);
-        let outcome = rules::speak_gate(&settings, window_active).and_then(|()| {
-            if message.is_empty() {
-                return Err(RejectReason::Unavailable);
-            }
-            self.voice_announce(message, &settings, cx)
-        });
-        let result = match outcome {
-            Ok(()) => {
-                if let Some(voice) = self.voice.as_mut() {
-                    voice.ledger.spoke(session_id, kind);
-                }
-                json!({ "accepted": true })
-            }
+        let result = match self.admit_speech(session_id, message, kind, cx) {
+            Ok(()) => json!({ "accepted": true }),
             Err(reason) => json!({ "accepted": false, "reason": reason.as_str() }),
         };
         if let Some(ws) = self.ws_mut(ws_key) {
@@ -66,6 +54,31 @@ impl AppState {
         }
         cx.notify();
         true
+    }
+
+    pub(crate) fn admit_speech(
+        &mut self,
+        session_id: &str,
+        message: &str,
+        kind: &str,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RejectReason> {
+        let settings = settings(cx);
+        let active = self
+            .voice
+            .as_ref()
+            .ok_or(RejectReason::Unavailable)?
+            .window_active;
+        rules::speak_gate(&settings, active)?;
+        let message = message.trim();
+        if message.is_empty() || message.encode_utf16().count() > 300 {
+            return Err(RejectReason::Unavailable);
+        }
+        self.voice_announce(message, &settings, cx)?;
+        if let Some(voice) = self.voice.as_mut() {
+            voice.ledger.spoke(session_id, kind);
+        }
+        Ok(())
     }
 
     /// Never queue a line for which the agent received an unavailable result.
@@ -192,16 +205,22 @@ impl AppState {
             return;
         };
         let starts = rules::starts_turn(&before.phase, &conversation.phase);
-        let pending = conversation.pending_interactions.clone();
+        if starts && let Some(voice) = self.voice.as_mut() {
+            voice.ledger.turn_started(&before.session_id);
+        }
+        self.voice_pending(&before.session_id, before.first_load, cx);
+    }
+
+    pub(crate) fn voice_pending(&mut self, sid: &str, first_load: bool, cx: &mut Context<Self>) {
+        let Some(chat) = self.conversations.get(sid) else {
+            return;
+        };
         let Some(voice) = self.voice.as_mut() else {
             return;
         };
-        if starts {
-            voice.ledger.turn_started(&before.session_id);
-        }
         let Some(kind) = voice
             .ledger
-            .fallback_for(&before.session_id, &pending, before.first_load)
+            .fallback_for(sid, &chat.pending_interactions, first_load)
         else {
             return;
         };

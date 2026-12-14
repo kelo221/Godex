@@ -77,8 +77,6 @@ impl SettingsSection {
 
 pub(crate) struct SettingsView {
     #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
-    pub(super) godex: super::settings_godex::Preview,
-    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
     pub(super) parity: super::memory_actions::Parity,
     pub open: bool,
     pub section: SettingsSection,
@@ -95,8 +93,6 @@ pub(crate) struct SettingsView {
 impl SettingsView {
     pub(crate) fn new(focus: FocusHandle) -> Self {
         Self {
-            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
-            godex: Default::default(),
             #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
             parity: Default::default(),
             open: false,
@@ -134,12 +130,8 @@ impl RootView {
 
     pub(crate) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
-        if matches!(
-            self.settings.godex,
-            super::settings_godex::Preview::Pending { .. }
-        ) {
-            self.settings.godex = Default::default();
-        }
+        self.state
+            .update(cx, |s, _| s.native.account.close_settings(s.native.enabled));
         self.settings.open = false;
         self.subagents.form = None;
         self.state.update(cx, |s, cx| s.close_profiles(cx));
@@ -160,6 +152,14 @@ impl RootView {
         let read_only = preferences.read_only;
         let suspended = preferences.suspended;
         let blocked = saving || read_only || suspended;
+        let show_file = !matches!(
+            self.settings.section,
+            SettingsSection::Subagents | SettingsSection::Mcp
+        );
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let show_file = show_file
+            && !(self.settings.section == SettingsSection::Models
+                && self.state.read(cx).native.enabled);
         let error = preferences.error.clone();
         let layout = settings_layout(f32::from(window.viewport_size().width));
         let back = div().child(
@@ -218,7 +218,13 @@ impl RootView {
                         None,
                         selector,
                         ControlWidth::Default,
-                    )]));
+                    )]))
+                    // 手机端从不写入跟进模式（跟随桌面端），因此不显示该设置。
+                    .when(self.desktop_tools(cx), |el| {
+                        el.child(crate::app::settings_followup::followup_card(
+                            &settings, blocked,
+                        ))
+                    });
                 #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
                 let general =
                     general.when(self.desktop_tools(cx), |el| el.child(self.godex_card(cx)));
@@ -335,7 +341,7 @@ impl RootView {
                                     .child(Button::new("settings-close-manager", crate::shared::i18n::label("Close manager", "关闭管理"))
                                         .on_click(cx.listener(|this, _, _, cx| this.state.update(cx, |s, cx| s.close_profiles(cx)))))
                             })
-                            .when(!matches!(self.settings.section, SettingsSection::Subagents | SettingsSection::Mcp), |el| el.child(div().flex().child(
+                            .when(show_file, |el| el.child(div().flex().child(
                                 Button::new(
                                     "settings-file",
                                     crate::shared::i18n::label(

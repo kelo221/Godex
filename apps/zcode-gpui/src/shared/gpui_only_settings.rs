@@ -13,6 +13,12 @@ use serde::{Deserialize, Serialize};
 /// 旧版写在 `setting.json` 的值在新文件缺少该字段时仍作为回退读取，并在下次写入时迁移。
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub(super) struct GpuiOnlySettings {
+    #[serde(
+        default,
+        rename = "gpuiNativeModes",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    native_modes: crate::shared::settings::NativeModes,
     #[serde(default, skip_serializing_if = "Option::is_none", rename = "gpuiVoice")]
     voice: Option<crate::shared::voice_settings::VoiceSettings>,
     #[serde(
@@ -39,6 +45,12 @@ pub(super) struct GpuiOnlySettings {
         rename = "gpuiCodemode"
     )]
     codemode: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        rename = "gpuiFollowupMode"
+    )]
+    followup_mode: Option<String>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -69,11 +81,13 @@ impl GpuiOnlySettings {
     /// Moves the GPUI-only fields out of `settings`, leaving them unset.
     pub(super) fn take(settings: &mut AppSettings) -> Self {
         Self {
+            native_modes: std::mem::take(&mut settings.gpui_native_modes),
             voice: settings.gpui_voice.take(),
             noise_free: settings.gpui_noise_free.take(),
             code_search: settings.gpui_code_search.take(),
             lsp_diagnostics: settings.gpui_lsp_diagnostics.take(),
             codemode: settings.gpui_codemode.take(),
+            followup_mode: settings.gpui_followup_mode.take(),
             last_composer_model: settings.gpui_last_composer_model.take(),
             auto_compact: settings.gpui_auto_compact.take(),
             prompt_cache: settings.gpui_prompt_cache_by_provider.take(),
@@ -83,6 +97,7 @@ impl GpuiOnlySettings {
 
     /// Fields set here win over legacy values read from `setting.json`.
     pub(super) fn overlay(self, settings: &mut AppSettings) {
+        settings.gpui_native_modes = self.native_modes;
         if self.voice.is_some() {
             settings.gpui_voice = self.voice;
         }
@@ -97,6 +112,9 @@ impl GpuiOnlySettings {
         }
         if self.codemode.is_some() {
             settings.gpui_codemode = self.codemode;
+        }
+        if self.followup_mode.is_some() {
+            settings.gpui_followup_mode = self.followup_mode;
         }
         if self.last_composer_model.is_some() {
             settings.gpui_last_composer_model = self.last_composer_model;

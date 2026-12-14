@@ -179,19 +179,6 @@ impl AppState {
         cx.notify();
     }
 
-    /// Set session-level followup routing mode ("queue" or "guide").
-    #[allow(dead_code)]
-    pub fn set_followup_mode(&mut self, mode: &str, cx: &mut Context<Self>) {
-        let (Some(sid), Some(ws_key)) = (self.active.clone(), self.active_ws_key()) else {
-            return;
-        };
-        self.send_session_command(
-            &ws_key,
-            CommandCtx::new(&sid, "setFollowupMode", json!({ "mode": mode })).cas(),
-        );
-        cx.notify();
-    }
-
     // ── Composer intents ──
 
     pub fn begin_edit(&mut self, row_id: u64, entity_id: &str, text: &str, cx: &mut Context<Self>) {

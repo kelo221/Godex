@@ -624,8 +624,10 @@ and `apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/` at v3.18.2.
   before the row reported it), not at the first visible text. A long silent think followed
   by a short sentence read as thousands of tok/s before.
 - **Tool result images.** Thumbnails keep the image's aspect ratio inside 320 × 240 and never
-  enlarge. Clicking one opens a full-window viewer: fitted to the window, or "Actual size" 1:1
-  in a scroll area (click the image or the button to switch). Esc, Android back, "Close" or a
+  enlarge. Clicking one opens a full-window viewer. Click to switch between fit and actual
+  size. Wheel zoom uses nearest-neighbor steps up to 32× around the pointer. Drag to pan.
+  Viewer state → visible device-pixel crop → cached preview. Copy image → encode the original
+  decoded frame as PNG off the UI thread → system clipboard. Esc, Android back, "Close" or a
   click on the backdrop closes it. Thumbnail element ids include the row id, since one file is
   often read many times in a session.
 - **Sidebar footer.** The status text line is gone. The Settings row stays at the bottom with a

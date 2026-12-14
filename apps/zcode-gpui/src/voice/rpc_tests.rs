@@ -129,3 +129,19 @@ fn blank_message_is_never_sent_to_the_engine() {
         assert!(!s.voice.as_ref().unwrap().running());
     });
 }
+
+#[cfg(feature = "godex-preview")]
+#[test]
+fn native_speech_respects_focus_and_does_not_send_legacy_rpc() {
+    let _guard = RUNTIME_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = install(enabled(true));
+    let state = app.new_entity(AppState::for_test);
+    app.update_entity(&state, |s, cx| {
+        s.voice = Some(crate::voice::VoiceService::new());
+        assert_eq!(
+            s.admit_speech("native", "Ready.", "done", cx),
+            Err(super::rules::RejectReason::UnfocusedOnly)
+        );
+        assert!(s.voice.as_ref().unwrap().pending.is_empty());
+    });
+}

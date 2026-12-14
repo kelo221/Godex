@@ -65,19 +65,6 @@ async fn isolated_standalone_discovery() {
 #[ignore = "requires bun run build:godex-backend"]
 async fn isolated_worker_and_read_only_leaf() {
     let data = tempfile::tempdir().unwrap();
-    #[cfg(windows)]
-    {
-        // 未配置 Windows 沙箱时，上游会把 workspace-write 降为只读。
-        // 仅测试目录启用非提权沙箱，生产配置保留用户与管理策略的选择。
-        let home = data.path().join("codex");
-        tokio::fs::create_dir(&home).await.unwrap();
-        tokio::fs::write(
-            home.join("config.toml"),
-            "[windows]\nsandbox = \"unelevated\"\n",
-        )
-        .await
-        .unwrap();
-    }
     let workspace = tempfile::tempdir().unwrap();
     let bundle =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/zcode-gpui/target/debug/codex");

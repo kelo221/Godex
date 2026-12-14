@@ -9,7 +9,8 @@ use gpui::Context;
 use serde_json::{Value, json};
 
 impl AppState {
-    /// Answer a pending interaction through V4 `resolveInteraction` only.
+    /// Native questions reply directly to the owning turn. Compatibility
+    /// sessions answer through V4 `resolveInteraction` only.
     /// The backend races the legacy stdio request against this command and
     /// cancels the stdio request when the V4 answer lands, so the stdio
     /// request is deliberately never answered here: a stdio reply would win
@@ -20,7 +21,14 @@ impl AppState {
         answer: Value,
         cx: &mut Context<Self>,
     ) {
-        let (Some(sid), Some(ws_key)) = (self.active.clone(), self.active_ws_key()) else {
+        let Some(sid) = self.active.clone() else {
+            return;
+        };
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.resolve_native_question(&sid, interaction_id, &answer, cx) {
+            return;
+        }
+        let Some(ws_key) = self.active_ws_key() else {
             return;
         };
         // Idempotent by interactionId: a second click (same frame, or on a

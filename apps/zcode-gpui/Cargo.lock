@@ -2495,6 +2495,7 @@ dependencies = [
  "dunce",
  "serde",
  "serde_json",
+ "tempfile",
  "tokio",
  "url",
 ]
@@ -9057,6 +9058,7 @@ dependencies = [
  "url",
  "uuid",
  "windows 0.62.2",
+ "yaml-rust",
 ]
 
 [[package]]

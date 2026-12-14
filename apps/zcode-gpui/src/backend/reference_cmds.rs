@@ -18,7 +18,7 @@ impl AppState {
         let Some(key) = self.active_ws_key() else {
             return;
         };
-        if self.is_read_only_view() {
+        if self.is_read_only_view() || self.native_composer() {
             return;
         }
         let session = self.active.clone();

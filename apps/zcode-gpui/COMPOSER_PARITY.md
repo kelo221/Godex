@@ -132,6 +132,52 @@ real CLI smoke verifies explicit idle startNow admission/result identity and act
 frames separately. Queue/guide mapping is covered by frontend payload tests, not a claimed
 real-CLI busy-promotion/steering end-to-end scenario.
 
+## Follow-up delivery preference (Steer / Queue, 2026-12-11)
+
+Settings › General › "While the agent works" sets the GPUI-only `gpuiFollowupMode`
+(`guide` = Steer, the default; `queue` = Queue). The session's `config.followupMode` in the
+CLI projection stays the only source of truth that the composer, the phone and
+`inputRouting` read; the preference is only a default writer into it.
+
+- **Steer** (`guide`): Enter while the turn runs admits the message as guide. Core injects
+  every waiting guide as a real user message at the next tool-batch boundary
+  (`drainPendingInput`), so the model reads it on its next step without a cancel or restart.
+  Ctrl+Enter queues for the next turn. A guide that meets no tool boundary, a stopped turn,
+  or attachments falls back to the ordinary queue (`guide.noToolBoundary`,
+  `guide.turnInterrupted`, `guide.attachmentsUnsupported`); nothing is dropped.
+- **Queue** (`queue`): unchanged behaviour. Enter queues for the next turn, Ctrl+Enter sends now
+  (preempts the turn).
+- No agent-callable "read my message" tool: push at the tool boundary is already the earliest
+  point the model can read input.
+
+Writers and event order:
+
+```text
+createSession (desktop) → config.followupMode = preference → applyRequestedSessionConfig
+conversation frame applied, session running, top-level, followupMode ≠ preference,
+    no request in flight for that value → setFollowupMode (CAS, one stale retry)
+preference committed → same reconcile over every running conversation
+projection confirms the value → request marker cleared
+session stops running → marker cleared, so each run gets at most one attempt
+failed/rejected/dropped setFollowupMode → log line (no banner: the user did not act) +
+    resync; marker kept for the rest of this run, so no loop; the next run retries
+```
+
+A backend restart resets the session to `queue`; the next running frame writes it again.
+The held-queue Clear/Keep receipt includes the follow-up mode, but held queues exist only
+while the session is idle, and idle sessions are never written.
+
+Idle sessions are not written: routing only matters while a turn runs, and a running
+session's runtime is loaded. The phone build never writes the mode (it follows whatever the
+desktop set), so two devices with different preferences cannot fight over a session.
+
+Acceptance: preference validate/apply/round-trip; new-session `firstInput` config carries
+`followupMode`; reconcile sends exactly one `setFollowupMode` for a running top-level session
+whose mode differs, none when equal, idle, already requested, or on the phone; preference
+change reconciles running sessions; settings card renders and enqueues the change. Live: a
+correction typed with Enter during a multi-tool turn appears after the current tool batch
+and the agent adjusts without restarting.
+
 ## Held-queue Clear/Keep confirmation
 
 For a writable parent plain sendText or /goal <new objective> with current inputRouting

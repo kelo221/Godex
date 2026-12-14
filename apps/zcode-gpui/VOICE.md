@@ -2,6 +2,10 @@
 
 Status: spec for the GPUI desktop voice implementation. Electron does not enable it.
 
+## Native Godex chats
+
+A new desktop Codex thread registers `Speak` when Voice is enabled and the speech service is available. The main agent shares the existing desktop voice worker and focus checks. Muting takes effect on existing threads. Start a new chat to add a missing tool. Restoring history displays prior calls without replaying speech.
+
 ## Product rules
 
 - The main agent of a session gets a built-in **`Speak`** tool. It says one short plain

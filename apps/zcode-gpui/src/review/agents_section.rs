@@ -30,6 +30,11 @@ pub fn format_ended_summary(ended_total: u64) -> Option<String> {
 impl RootView {
     /// Render the collapsible Agents section for the review dock pane.
     pub(crate) fn render_agents_section(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        // 复用原生任务列表，避免 Review 继续显示旧目录的零计数。
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if self.state.read(cx).native_chat() {
+            return self.agents_content(true, cx);
+        }
         let ended = self.render_ended_agents(cx);
         // Main view only: inside a subagent the running list already is its
         // nested children (from the subagent's own projection).

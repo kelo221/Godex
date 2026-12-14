@@ -3,9 +3,6 @@
 
 use serde_json::Value;
 
-/// Production shows the cache hit rate only when caching clearly pays off.
-pub const CACHE_HIT_RATE_DISPLAY_THRESHOLD: f64 = 0.78;
-
 /// Breakdown sources in Desktop's tie-break order, with their labels.
 const SOURCES: [(&str, &str, &str); 7] = [
     ("messages", "Messages", "消息"),
@@ -71,9 +68,10 @@ impl ContextWindow {
     }
 
     pub fn cache_label(&self) -> Option<String> {
+        // 旧阈值会隐藏缓存失效时最有用的数据。两种会话都显示有效的零值和低命中率。
         self.cache_hit_rate
-            .filter(|r| *r >= CACHE_HIT_RATE_DISPLAY_THRESHOLD)
-            .map(|r| percent(r.max(0.)))
+            .filter(|r| (0.0..=1.0).contains(r))
+            .map(percent)
     }
 }
 

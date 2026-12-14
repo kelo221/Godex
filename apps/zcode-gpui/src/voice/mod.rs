@@ -49,6 +49,11 @@ impl VoiceService {
         }
     }
 
+    #[cfg(all(test, feature = "godex-preview", not(target_os = "android")))]
+    pub(crate) fn test_idle(&self) -> bool {
+        self.pending.is_empty()
+    }
+
     #[cfg(test)]
     fn running(&self) -> bool {
         #[cfg(not(target_os = "android"))]
