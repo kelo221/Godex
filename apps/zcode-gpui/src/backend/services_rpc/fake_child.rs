@@ -1,6 +1,5 @@
 //! Synthetic pipe peer, compiled only for tests. No services, Host or storage.
 use super::{ServiceClient, ServiceSpawnError, client::StartupTimeouts};
-use std::path::PathBuf;
 use std::time::Duration;
 
 pub(crate) fn spawn(mode: &str) -> Result<ServiceClient, ServiceSpawnError> {
@@ -26,18 +25,10 @@ fn spawn_configured(
     timeout: Duration,
     root: Option<&std::path::Path>,
 ) -> Result<ServiceClient, ServiceSpawnError> {
-    let program = std::env::var_os("ZCODE_GPUI_TEST_NODE")
-        .map(PathBuf::from)
-        .or_else(crate::backend::launcher::find_bun)
-        .unwrap_or_else(|| {
-            if cfg!(windows) {
-                PathBuf::from("C:/Users/V/AppData/Local/Programs/ZCode/ZCode.exe")
-            } else {
-                PathBuf::from("node")
-            }
-        });
+    let program = crate::backend::launcher::find_bun()
+        .ok_or_else(|| ServiceSpawnError::before_spawn("Services RPC tests require Bun".into()))?;
     let args = vec!["--eval".into(), PEER.into(), mode.into()];
-    let mut envs = vec![("ELECTRON_RUN_AS_NODE".into(), "1".into())];
+    let mut envs = Vec::new();
     if let Ok(system_root) = std::env::var("SystemRoot") {
         envs.push(("SystemRoot".into(), system_root));
     }
@@ -45,13 +36,6 @@ fn spawn_configured(
         envs.push((
             "ZCODE_TREE_SCRATCH".into(),
             root.to_string_lossy().into_owned(),
-        ));
-        envs.push((
-            "ZCODE_TREE_EXE".into(),
-            std::env::current_exe()
-                .unwrap()
-                .to_string_lossy()
-                .into_owned(),
         ));
     }
     ServiceClient::spawn_with_timeouts(
@@ -67,19 +51,22 @@ fn spawn_configured(
 }
 
 const PEER: &str = r#"
-(function() {
+(async function() {
 const mode = process.argv[1];
 const timer = setInterval(() => {}, 1000);
-if (process.env.ZCODE_TREE_EXE) {
-  const fs=require('fs'), path=require('path');
-  const leaf=require('child_process').spawn(process.env.ZCODE_TREE_EXE,
-    ['--ignored','--exact','backend::services_rpc::process_tree_tests::owned_tree_fixture','--nocapture','--quiet'],
-    {env:{...process.env,ZCODE_TREE_FIXTURE:'leaf'},stdio:['ignore','pipe',1]});
-  // 后代 stderr 持有 root stdout；单等 root 无法得到 EOF，必须先核验整个子树。
-  leaf.stdout.on('data',()=>{});
-  while(!fs.existsSync(path.join(process.env.ZCODE_TREE_SCRATCH,'leaf-ready'))) {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5);
-  }
+if (process.env.ZCODE_TREE_SCRATCH) {
+  // Windows 冷启动整套 GPUI 测试程序会耗尽握手预算。改用 Bun 子进程，
+  // 仍继承 stdout 阻止提前 EOF，并在首次心跳落盘后才通知父进程开始握手。
+  const leaf = Bun.spawn([process.execPath, '--eval', `
+    await Bun.write('leaf-heartbeat', 'alive');
+    process.stderr.write('!');
+    while (true) {
+      await Bun.sleep(15);
+      await Bun.write('leaf-heartbeat', 'alive');
+    }
+  `], {cwd: process.env.ZCODE_TREE_SCRATCH, stdio: ['ignore', 'inherit', 'pipe']});
+  const ready = await leaf.stderr.getReader().read();
+  if (ready.done || Buffer.from(ready.value).toString() !== '!') process.exit(32);
 }
 if (mode === 'silent') return;
 if (mode === 'bad_hello') {
@@ -154,7 +141,7 @@ process.stdin.on('data',chunk=> {
     input=input.subarray(newline+1);acked=true;
     if(mode==='no_initialize')return;
     if(mode==='bad_initialize')process.stdout.write(packet([200],null));
-    else if(mode==='truncated') { process.stdout.write(Buffer.from([1,0]));process.exit(0); }
+    else if(mode==='truncated') { process.stdout.write(Buffer.from([1,0]),()=>process.exit(0)); }
     else { const b=packet([200],undefined);for(const byte of b)process.stdout.write(Buffer.from([byte])); }
   }
   while(input.length>=13) {

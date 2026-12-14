@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { ChannelClient, Emitter, SocketProtocol, VSBuffer } from "@zcode/rpc";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -18,14 +18,12 @@ async function processCost(pid: number) {
   return JSON.parse(stdout) as { rssMiB: number; privateMiB: number; childCount: number };
 }
 
+if (!process.versions.bun) throw new Error("Run the Services Host smoke with Bun");
 const root = await mkdtemp(join(tmpdir(), "gpui-services-smoke-"));
 const home = join(root, "home"),
   data = join(root, "data"),
   workspace = join(root, "workspace");
 for (const path of [home, data, workspace, join(root, "temp")]) await mkdir(path);
-const runtime = process.env.ZCODE_GPUI_SERVICES_RUNTIME;
-if (!runtime)
-  throw new Error("Provide an installed compatible runtime; no installation is performed");
 const env: Record<string, string> = {};
 for (const key of ["PATH", "SystemRoot", "SYSTEMROOT", "WINDIR", "COMSPEC", "PATHEXT"])
   if (process.env[key]) env[key] = process.env[key]!;
@@ -38,20 +36,15 @@ Object.assign(env, {
   LOCALAPPDATA: join(home, "AppData/Local"),
   TEMP: join(root, "temp"),
   TMP: join(root, "temp"),
-  ELECTRON_RUN_AS_NODE: "1",
   ZCODE_SERVICE_AUTHORITY_MODE: "desktop-attached-remote",
   ZCODE_RUNTIME_ENV: "desktop",
 });
-const child = spawn(
-  runtime,
-  ["--no-warnings", resolve("packages/server/dist/remote/zcode-server.cjs")],
-  {
-    cwd: workspace,
-    env,
-    stdio: ["pipe", "pipe", "pipe"],
-    windowsHide: true,
-  },
-);
+const child = spawn(process.execPath, [join(import.meta.dirname, "services_host.ts")], {
+  cwd: workspace,
+  env,
+  stdio: ["pipe", "pipe", "pipe"],
+  windowsHide: true,
+});
 const dataEvent = new Emitter<VSBuffer>(),
   close = new Emitter<void>();
 let diagnostics = "";

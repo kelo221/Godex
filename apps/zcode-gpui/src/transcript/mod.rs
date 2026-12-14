@@ -1,6 +1,8 @@
 //! Transcript: virtualized chat list, row rendering and scroll behavior
 //! (follow-bottom, history anchoring, middle-click autoscroll).
 
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod activity;
 pub(crate) mod chat;
 pub(crate) mod codemode_card;
 pub(crate) mod edit_diagnostics;

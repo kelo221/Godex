@@ -77,6 +77,13 @@ impl crate::app::root::RootView {
         let expanded = self.expanded_tools.contains(&r_id);
         let is_running = status == "running" || status == "inputStreaming";
         let is_error = status == "error" && !needs_read;
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let status_chip = self
+            .desktop_tools(cx)
+            .then(|| super::activity::status_chip(r_id, status))
+            .flatten();
+        #[cfg(not(all(feature = "godex-preview", not(target_os = "android"))))]
+        let status_chip: Option<AnyElement> = None;
         let input: Option<Value> = serde_json::from_str(input_text).ok();
         let images = self.tool_images_view(
             r_id,
@@ -114,6 +121,7 @@ impl crate::app::root::RootView {
                             .child(label.to_string()),
                     )
                     .child(summary_label(tool, input.as_ref()))
+                    .children(status_chip)
                     .children(crate::transcript::codemode_card::calls_chip(display))
                     .children(crate::transcript::edit_diagnostics::diagnostics_chip(
                         display, r_id,

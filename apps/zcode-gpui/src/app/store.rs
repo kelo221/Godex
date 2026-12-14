@@ -1,10 +1,4 @@
-//! App state: one agent process per workspace (like the desktop's host), V4
-//! subscriptions per workspace, and mirrored conversation state. UI-side only
-//! — the backend owns sessions, admission and stream semantics; the frontend
-//! mirrors snapshots/deltas and issues commands.
-//!
-//! Connection event handling lives in backend/events.rs, outbound actions in
-//! backend/commands.rs / composer/config_cmds.rs.
+//! V4 session mirror. The backend owns admission and stream ordering.
 
 use crate::backend::graceful_stop::STOP_GRACE;
 use crate::backend::workspace::{WorkspaceHandle, WorkspacePurpose};
@@ -26,6 +20,8 @@ pub(crate) struct RouteCursor {
 
 pub struct AppState {
     pub workspaces: Vec<WorkspaceHandle>,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    pub(crate) tasks: crate::tasks::Tracker,
     /// Workspace key of the context used for "New chat" (last selected).
     pub active_workspace: Option<String>,
     pub(crate) navigation_generation: u64,
@@ -65,9 +61,7 @@ pub struct AppState {
     /// Per-workspace flow latch (true = we told the CLI to pause).
     pub(crate) flow_saturated: HashMap<String, bool>,
     pub(crate) assembler: crate::backend::wire::FrameAssembler,
-    /// Last applied route cursor per topic (`(fromSeq, toSeq]` continuity +
-    /// subscription generation). Cleared together with fragment state on
-    /// reconnect/unsubscribe.
+    /// Clear route cursors and fragments together on reconnect or unsubscribe.
     pub(crate) route_cursors: HashMap<String, RouteCursor>,
     /// Child subagent session -> (workspace_key, parent_session_id)
     pub child_owner: HashMap<String, (String, String)>,
@@ -123,6 +117,8 @@ impl AppState {
                 (!remote && !isolated).then(crate::remote::pairing::PairingStore::path),
             ),
             phone_client: Default::default(),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            tasks: Default::default(),
             browser: Default::default(),
             voice: None,
             provider_settings: Default::default(),
@@ -216,6 +212,10 @@ impl AppState {
             async {}
         })
         .detach();
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if !remote {
+            state.init_tasks();
+        }
         state
     }
 

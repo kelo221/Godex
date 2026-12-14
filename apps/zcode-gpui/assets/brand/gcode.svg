@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>
-    <linearGradient id="gcode-stroke" x1="112" y1="96" x2="400" y2="416" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#bd93f9"/>
-      <stop offset="1" stop-color="#ff79c6"/>
+    <linearGradient id="ink" x1="128" y1="128" x2="384" y2="384" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#c8a273"/>
+      <stop offset="1" stop-color="#ec933f"/>
     </linearGradient>
   </defs>
-  <rect width="512" height="512" rx="112" fill="#282a36"/>
-  <path d="M358.4 170.3 A136 136 0 1 0 392 256 H316" fill="none" stroke="url(#gcode-stroke)" stroke-width="56" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="216" y="218" width="52" height="76" rx="8" fill="#50fa7b"/>
+  <rect width="512" height="512" rx="112" fill="#171a1c"/>
+  <path d="M416 144 L362 192 C336 164 304 150 260 150 C194 150 152 193 152 256 C152 319 194 362 260 362 C302 362 337 351 362 330 V304 H288 V240 H432 V360 C394 405 336 432 260 432 C153 432 80 359 80 256 C80 153 153 80 260 80 C326 80 379 101 416 144 Z" fill="url(#ink)"/>
+  <path d="M200 208 H248 Q256 208 256 216 V296 Q256 304 248 304 H200 Q192 304 192 296 V216 Q192 208 200 208 Z" fill="#cfdac3"/>
 </svg>

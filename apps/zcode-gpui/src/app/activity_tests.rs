@@ -334,8 +334,14 @@ fn composer_activity_pointer_child_and_back_preserve_parent_input() {
             .expect("composer activity entry")
     });
     window.simulate_click(trigger.center(), MouseButton::Left);
-    window.read(|v, cx| {
+    window.update(|v, _, cx| {
         assert!(v.dock_open && v.agents_expanded);
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        {
+            assert!(v.dock_tab == crate::app::dock::DockTab::Agents);
+            v.dock_tab = crate::app::dock::DockTab::Review;
+            cx.notify();
+        }
         assert!(v.dock_tab == crate::app::dock::DockTab::Review);
         assert_eq!(v.state.read(cx).composer.read(cx).text(), "parent draft");
     });

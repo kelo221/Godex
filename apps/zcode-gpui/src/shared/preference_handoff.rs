@@ -43,7 +43,7 @@ impl Preferences {
             s.suspended = false;
             s.error = None;
             Preferences::apply_snapshot(&s.snapshot, cx);
-            s.queue.extend(s.deferred.drain(..));
+            s.queue.append(&mut s.deferred);
             if !s.saving {
                 s.start_next(cx);
             }

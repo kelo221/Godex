@@ -6,10 +6,10 @@ use alacritty_terminal::term::RenderableContent;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor, Rgb};
 
-/// Dracula ANSI palette (matches the app palette and the syntect code theme).
-const PALETTE: [u32; 16] = crate::shared::theme_palette::DRACULA_ANSI;
-pub const TERM_FG: u32 = 0xf8f8f2;
-pub const SELECTION_BG: u32 = 0x44475a;
+/// Nosferatu ANSI palette (matches the app palette and the syntect code theme).
+const PALETTE: [u32; 16] = crate::shared::theme_palette::NOSFERATU_ANSI;
+pub const TERM_FG: u32 = PALETTE[7];
+pub const SELECTION_BG: u32 = crate::shared::theme_palette::SELECTION;
 
 /// Resolve a terminal cell color to an RGB token using the base palette
 /// (per-session VT color overrides are folded in by the caller when set).
@@ -25,15 +25,15 @@ fn named_color(n: NamedColor, default: u32) -> u32 {
     use NamedColor::*;
     match n {
         Foreground | Background | BrightForeground | DimForeground => default,
-        Cursor => 0xf8f8f2,
-        DimBlack => 0x191a21,
-        DimWhite => 0x6272a4,
-        DimRed => 0xbf4040,
-        DimGreen => 0x3cbb5c,
-        DimYellow => 0xb5bb69,
-        DimBlue => 0x8e6ebb,
-        DimMagenta => 0xbf5b95,
-        DimCyan => 0x68afbe,
+        Cursor => PALETTE[7],
+        DimBlack => 0x0e1011,
+        DimWhite => PALETTE[8],
+        DimRed => 0xbe5c50,
+        DimGreen => 0x9ba492,
+        DimYellow => 0xb59548,
+        DimBlue => 0x867c8c,
+        DimMagenta => 0xb16e2f,
+        DimCyan => 0x6b7e87,
         BrightBlack => PALETTE[8],
         BrightRed => PALETTE[9],
         BrightGreen => PALETTE[10],

@@ -1,41 +1,28 @@
 [tools]
-node = "24.14.0"
-pnpm = "10.33.2"
-
-[env]
-COREPACK_ENABLE_PROJECT_SPEC = "0"
-ELECTRON_MIRROR = "https://npmmirror.com/mirrors/electron/"
+bun = "1.4.3"
 
 [tasks.install]
-description = "Install root workspace dependencies with the pinned pnpm."
-run = "mise exec -- node scripts/mise-run.mjs pnpm install"
+description = "Install root workspace dependencies with the pinned Bun."
+run = "bun install --frozen-lockfile"
 
 [tasks.bootstrap]
-description = "Run the repository bootstrap script after installing dependencies."
+description = "Build the CUA workspace after installing dependencies."
 depends = ["install"]
-run = "mise exec -- node scripts/mise-run.mjs pnpm bootstrap"
+run = "bun run build:cua"
 
 [tasks.dev]
-description = "Start the desktop app in an isolated local test environment."
+description = "Start the GPUI desktop app in a local test environment."
 env = { ZCODE_DATA_BASE_DIR = "{{env.HOME}}/.zcode-dev-home" }
-run = "mise exec -- node scripts/mise-run.mjs pnpm dev:desktop:test"
+run = "bun run dev:gpui"
 
 [tasks.dev-desktop-prod]
-description = "Start the desktop app against the production environment."
-run = "mise exec -- node scripts/mise-run.mjs pnpm dev:desktop:prod"
-
-[tasks.dev-web]
-description = "Start the server and web client dev servers."
-run = "mise exec -- node scripts/mise-run.mjs pnpm dev:web"
-
-[tasks.dev-remote]
-description = "Start the web remote-control development stack."
-run = "mise exec -- node scripts/mise-run.mjs pnpm dev:web-remote-control"
+description = "Start the release build of the GPUI desktop app."
+run = "bun run start:gpui"
 
 [tasks.typecheck]
 description = "Run the root TypeScript project references check."
-run = "mise exec -- node scripts/mise-run.mjs pnpm typecheck"
+run = "bun run typecheck"
 
 [tasks.lint]
 description = "Run the root linter."
-run = "mise exec -- node scripts/mise-run.mjs pnpm lint"
+run = "bun run lint"

@@ -141,7 +141,7 @@ Plan: `docs/plans/2026-11-16-antigravity-acp-accounts-plan.md` (§0 lists the
 agy 1.5.9 constraints). This section covers only the account management UI;
 models come in a later phase.
 
-Compliance (Antigravity Additional Terms, checked 2026-11-20): GCode never
+Compliance (Antigravity Additional Terms, checked 2026-11-20): Godex never
 reads, copies or swaps agy's Google login, never calls Google with it (so there
 is no quota display), and never switches accounts on its own. Google sign-in and
 sign-out go only through agy's own ACP `authenticate` / `logout`.
@@ -154,7 +154,7 @@ Product rules:
   accounts exist but none is signed in or the CLI is missing, grey when there
   are no accounts.
 - The detail pane shows: the CLI line (`agy <version>`, "not installed", or
-  the unsupported message), a note that GCode uses one account at a time and
+  the unsupported message), a note that Godex uses one account at a time and
   never switches on its own (another Google account = sign out and sign in again
   through agy), the account list, and **Add account**.
 - One account is **in use** (`activeAccountId`): the one the user picked, or

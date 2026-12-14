@@ -96,11 +96,21 @@ impl RootView {
     /// Reconcile the cached row index with the conversation model. Called
     /// every render before the element tree is built.
     pub(crate) fn sync_list(&mut self, _row_count: usize, first_row_id: u64, cx: &Context<Self>) {
+        let preview = crate::app::layout::desktop_preview(self.desktop_tools(cx));
         let (active_sid, last_id, count) = {
             let state = self.state.read(cx);
             let conv = state.active_conversation();
+            let sid = if preview {
+                crate::conversation::subagent_nav::active_conversation_sid(
+                    state.viewing_child.as_deref(),
+                    state.active.as_deref(),
+                )
+                .map(str::to_owned)
+            } else {
+                state.active.clone()
+            };
             (
-                state.active.clone(),
+                sid,
                 conv.and_then(|c| c.rows.keys().next_back().copied())
                     .unwrap_or(0),
                 conv.map_or(0, |c| c.rows.len()),
@@ -150,6 +160,11 @@ impl RootView {
         self.last_row_count = row_count;
         self.last_first_row_id = first_row_id;
         self.last_bounds = (first_row_id, last_id);
+        if preview && session_changed && self.last_session.is_some() {
+            // 不同会话复用行号，不能把上一会话展开的命令详情带入新会话。
+            self.expanded_folds.clear();
+            self.expanded_tools.clear();
+        }
         self.last_session = active_sid;
         if session_changed {
             // A new conversation opens pinned to its tail; an in-flight
@@ -327,17 +342,20 @@ impl RootView {
         let Some(content) = content else {
             return div().into_any_element();
         };
+        let column = div().w(px(self.conversation_column)).min_w_0();
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let column = if self.desktop_tools(cx) {
+            column.py(px(super::activity::padding(&row)))
+        } else {
+            column.py_2()
+        };
+        #[cfg(not(all(feature = "godex-preview", not(target_os = "android"))))]
+        let column = column.py_2();
         div()
             .w_full()
             .flex()
             .justify_center()
-            .child(
-                div()
-                    .w(px(self.conversation_column))
-                    .min_w_0()
-                    .py_2()
-                    .child(content),
-            )
+            .child(column.child(content))
             .into_any_element()
     }
 }

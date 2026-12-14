@@ -7,36 +7,13 @@ use crate::shared::i18n::label;
 use crate::shared::preferences::{PreferenceChange, Preferences};
 use crate::shared::settings::AppSettings;
 use crate::shared::theme::active_theme;
-use crate::shared::voice_settings::{KNOWN_VOICES, VoiceSettings};
+use crate::shared::voice_settings::VoiceSettings;
 use crate::voice::VoiceStatus;
 use ely_gpui_component::buttons::Button;
-use ely_gpui_component::forms::{Choice, Select, Slider, Switch};
+use ely_gpui_component::forms::{Slider, Switch};
 use gpui::{AnyElement, App, Context, IntoElement, SharedString, div, prelude::*};
 
 const TEST_LINE: &str = "Hi, this is how your agents will sound when they need you.";
-
-/// "af_sky" -> "Sky (American female)".
-pub(crate) fn voice_label(id: &str) -> String {
-    let mut parts = id.splitn(2, '_');
-    let tag = parts.next().unwrap_or("");
-    let name = parts.next().unwrap_or(id);
-    let accent = match tag.chars().next() {
-        Some('a') => "American",
-        Some('b') => "British",
-        _ => return id.to_string(),
-    };
-    let gender = match tag.chars().nth(1) {
-        Some('f') => " female",
-        Some('m') => " male",
-        _ => "",
-    };
-    let mut chars = name.chars();
-    let title = chars
-        .next()
-        .map(|c| c.to_uppercase().chain(chars).collect::<String>())
-        .unwrap_or_default();
-    format!("{title} ({accent}{gender})")
-}
 
 pub(crate) fn status_text(status: &VoiceStatus) -> String {
     match status {
@@ -45,24 +22,12 @@ pub(crate) fn status_text(status: &VoiceStatus) -> String {
             "未启动（首次使用时启动）",
         )
         .into(),
-        VoiceStatus::Missing => label(
-            "Voice engine not found: build apps/zcode-voice or place zcode-voice next to GCode",
-            "未找到语音引擎：请构建 apps/zcode-voice，或将 zcode-voice 放在 GCode 旁边",
-        )
-        .into(),
         VoiceStatus::Loading => label("Loading voice model…", "正在加载语音模型…").into(),
-        VoiceStatus::Downloading { file, percent } => format!(
-            "{} {file} {percent}%",
-            label("Downloading voice model", "正在下载语音模型")
+        VoiceStatus::Downloading { percent, .. } => format!(
+            "{} {percent}%",
+            label("Downloading Phonon model", "正在下载 Phonon 模型")
         ),
         VoiceStatus::Ready => label("Ready", "就绪").into(),
-        VoiceStatus::Failed { code, message } if code == "espeak_missing" => format!(
-            "{} ({message})",
-            label(
-                "eSpeak NG data not found. Install it with: winget install eSpeak-NG.eSpeak-NG",
-                "未找到 eSpeak NG 数据。安装命令：winget install eSpeak-NG.eSpeak-NG",
-            )
-        ),
         VoiceStatus::Failed { message, .. } => format!("{} {message}", label("Error:", "错误：")),
     }
 }
@@ -86,12 +51,6 @@ impl RootView {
             .map(|s| status_text(&s.status))
             .unwrap_or_else(|| label("Unavailable on this device", "此设备不可用").into())
             .into();
-        let reported: Vec<String> = service.map(|s| s.voices.clone()).unwrap_or_default();
-        let ids: Vec<String> = if reported.is_empty() {
-            KNOWN_VOICES.iter().map(|v| v.to_string()).collect()
-        } else {
-            reported
-        };
 
         let enabled = {
             let (voice, state) = (voice.clone(), state.clone());
@@ -109,25 +68,6 @@ impl RootView {
                         cx,
                     );
                 })
-        };
-        let picker = {
-            let voice = voice.clone();
-            Select::new(
-                "settings-voice-name",
-                ids.iter()
-                    .map(|id| Choice::new(id.clone(), voice_label(id))),
-            )
-            .selected(voice.voice.clone())
-            .disabled(blocked)
-            .on_change(move |value, _, cx| {
-                save(
-                    VoiceSettings {
-                        voice: value.to_string(),
-                        ..voice.clone()
-                    },
-                    cx,
-                )
-            })
         };
         let speed = {
             let voice = voice.clone();
@@ -203,17 +143,22 @@ impl RootView {
                     ControlWidth::Default,
                 ),
                 settings_row(
-                    label("Only when GCode isn't focused", "仅在 GCode 未聚焦时"),
+                    label("Only when Godex isn't focused", "仅在 Godex 未聚焦时"),
                     Some(label(
-                        "Stay silent while you are looking at the GCode window.",
-                        "当你正在查看 GCode 窗口时保持安静。",
+                        "Stay silent while you are looking at the Godex window.",
+                        "当你正在查看 Godex 窗口时保持安静。",
                     ).into()),
                     div().child(unfocused),
                     ControlWidth::Default,
                 ),
             ]))
             .child(settings_card([
-                settings_row(label("Voice", "声音"), None, div().w_full().child(picker), ControlWidth::Default),
+                settings_row(
+                    label("Voice", "声音"),
+                    None,
+                    div().child(label("Phonon English (default)", "Phonon 英语（默认）")),
+                    ControlWidth::Default,
+                ),
                 settings_row(
                     label("Speed", "语速"),
                     Some(format!("{:.1}×", voice.speed).into()),
@@ -234,8 +179,8 @@ impl RootView {
                 ),
             ]))
             .child(div().text_color(theme.subtle).child(label(
-                "Speech is generated locally with Kokoro. The voice model (about 350 MB) downloads to ~/.zcode/v2/voice on first use. Voice plays only on this PC, never on a paired phone.",
-                "语音由 Kokoro 在本地生成。语音模型（约 350 MB）会在首次使用时下载到 ~/.zcode/v2/voice。语音只在这台电脑上播放，不会在已配对的手机上播放。",
+                "The Phonon 31M English Q8 model downloads on first use and is cached for offline use. Speech is generated and played only on this PC, never on a paired phone.",
+                "首次使用时会下载 Phonon 31M 英语 Q8 模型并缓存，之后可离线使用。语音只在这台电脑上生成和播放，不会在已配对的手机上播放。",
             )));
         #[cfg(test)]
         let column = crate::app::test_support::track_children(
@@ -255,18 +200,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn voice_labels_read_naturally() {
-        assert_eq!(voice_label("af_sky"), "Sky (American female)");
-        assert_eq!(voice_label("bm_george"), "George (British male)");
-        assert_eq!(voice_label("weird"), "weird");
-    }
-
-    #[test]
-    fn espeak_missing_points_at_the_install_command() {
-        let text = status_text(&VoiceStatus::Failed {
-            code: "espeak_missing".into(),
-            message: "x".into(),
+    fn download_progress_and_worker_errors_are_visible() {
+        let progress = status_text(&VoiceStatus::Downloading {
+            file: "phonon.gguf".into(),
+            percent: 42,
         });
-        assert!(text.contains("winget install eSpeak-NG.eSpeak-NG"));
+        assert!(progress.contains("42%"));
+        let error = status_text(&VoiceStatus::Failed {
+            code: "model_load".into(),
+            message: "Invalid model".into(),
+        });
+        assert!(error.contains("Invalid model"));
     }
 }

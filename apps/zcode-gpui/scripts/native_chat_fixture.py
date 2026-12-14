@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import threading
 import time
 
 import psutil
@@ -21,8 +22,8 @@ MODEL = {"providerId": "native-acceptance", "modelId": "native-metadata", "optio
 def start_mock(evidence, workspace):
     bun = shutil.which("bun") or str(Path.home() / ".bun/bin/bun.exe")
     state_file = evidence / "chat-mock.json"
-    log = (evidence / "chat-mock.log").open("wb")
-    child = subprocess.Popen([bun, str(SCRIPTS / "visual_chat_mock.ts"), "--state", str(state_file),
+    with (evidence / "chat-mock.log").open("wb") as log:
+        child = subprocess.Popen([bun, str(SCRIPTS / "visual_chat_mock.ts"), "--state", str(state_file),
                               "--workspace", str(workspace)],
                              cwd=SCRIPTS, stdout=log, stderr=subprocess.STDOUT)
     deadline = time.monotonic() + 20
@@ -31,6 +32,7 @@ def start_mock(evidence, workspace):
             data = json.loads(state_file.read_text(encoding="utf-8"))
             if data.get("port"):
                 process = psutil.Process(child.pid)
+                threading.Thread(target=child.wait, daemon=True).start()
                 return {"pid": child.pid, "created": process.create_time(), "port": data["port"],
                         "state": str(state_file)}
         if child.poll() is not None:
@@ -61,6 +63,11 @@ def seed(root, port):
         config["config"]["defaultModelSelection"] = MODEL
         config["config"]["providerConfigRules"]["providerRules"][0]["config"]["api"]["baseUrl"] = f"http://127.0.0.1:{port}/v1"
         write(root, "data/.zcode/v2/provider_config.json", config)
+        # 草稿读取独立的 GPUI 偏好，仅写入服务端默认模型会让选择器保持空白。
+        write(root, "home/.zcode/v2/gpui_settings.json", {"gpuiLastComposerModel": {
+            "provider": MODEL["providerId"], "model": MODEL["modelId"],
+            "thought": MODEL["options"]["reasoningLevel"],
+        }})
         write(root, "workspace/README.md", "# Sample service\n\nRun `bun run dev` to start.\n")
         write(root, "workspace/src/app.ts", 'import { serve } from "bun";\n\nserve({ port: 3000, fetch: () => new Response("ok") });\n')
         write(root, "workspace/src/routes/health.ts", 'export const health = () => new Response("ok");\n')

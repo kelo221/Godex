@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 
 pub(crate) type QueryReply = Result<Value, String>;
 
-/// Shown when the desktop gateway does not know a GCode-only method.
-pub(crate) const DESKTOP_TOO_OLD: &str = "Desktop GCode is too old to send this image";
+/// Shown when the desktop gateway does not know a Godex-only method.
+pub(crate) const DESKTOP_TOO_OLD: &str = "Desktop Godex is too old to send this image";
 
 impl AppState {
     pub(crate) fn raw_query(

@@ -144,7 +144,7 @@ impl AppState {
 
     pub(crate) fn pair_with_link(&mut self, text: &str, cx: &mut Context<Self>) {
         let Some(link) = PairLink::parse(text) else {
-            self.push_error("That is not a GCode pairing link.".into());
+            self.push_error("That is not a Godex pairing link.".into());
             cx.notify();
             return;
         };

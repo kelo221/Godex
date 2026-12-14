@@ -1,8 +1,5 @@
-//! Services Host launch resolution (first available wins):
-//!   1. `ZCODE_GPUI_SERVICES_RUNTIME` / `ZCODE_GPUI_SERVICES_BUNDLE` overrides:
-//!      the built stdio bundle under an Electron-compatible runtime.
-//!   2. bun + this checkout's source via `scripts/services_host.ts`.
-//!   3. The built bundle under bun.
+//! Services Host always runs under Bun. An explicit `ZCODE_GPUI_SERVICES_BUNDLE`
+//! selects a built bundle. Otherwise prefer the checkout's source entry.
 //!
 //! The installed ZCode Desktop app is never launched; only its Built-in
 //! Provider release file may be read.
@@ -18,13 +15,9 @@ pub(crate) fn resolve(isolated: &IsolatedSettings) -> Result<BackendLaunch, Stri
 }
 
 pub(crate) fn resolve_mode(isolated: Option<&IsolatedSettings>) -> Result<BackendLaunch, String> {
-    let overridden = std::env::var_os("ZCODE_GPUI_SERVICES_RUNTIME").is_some()
-        || std::env::var_os("ZCODE_GPUI_SERVICES_BUNDLE").is_some();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut launch = match (!overridden).then(|| bun_source_launch(source)).flatten() {
-        Some(launch) => launch,
-        None => bundle_launch(source)?,
-    };
+    let bundle = std::env::var_os("ZCODE_GPUI_SERVICES_BUNDLE").map(PathBuf::from);
+    let mut launch = resolve_launch(source, bundle)?;
     if let Some(isolated) = isolated {
         isolated.apply_child_environment(&mut launch.envs);
     }
@@ -37,7 +30,37 @@ pub(crate) fn resolve_mode(isolated: Option<&IsolatedSettings>) -> Result<Backen
     Ok(launch)
 }
 
-fn bun_source_launch(start: &Path) -> Option<BackendLaunch> {
+fn resolve_launch(start: &Path, bundle: Option<PathBuf>) -> Result<BackendLaunch, String> {
+    // 旧的运行时覆盖会绕过 Bun 并启动已安装的桌面程序。现在仅允许覆盖入口文件。
+    let bun = find_bun().ok_or("Services runtime is unavailable: install Bun")?;
+    let source = bundle.is_none().then(|| source_entry(start)).flatten();
+    let mut envs = common_backend_envs();
+    let (entry, description) = if let Some(script) = source {
+        if std::env::var_os("ZCODE_BUILTIN_PROVIDER_CONFIG_FILE").is_none()
+            && let Some(config) = installed_builtin_provider_config()
+        {
+            envs.push((
+                "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE".into(),
+                config.to_string_lossy().into_owned(),
+            ));
+        }
+        (script, "Services Host via Bun + branch source")
+    } else {
+        let bundle = bundle
+            .or_else(|| repository_bundle(start))
+            .filter(|path| path.is_file())
+            .ok_or("Services Host is unavailable: run bun install or provide a server bundle")?;
+        (bundle, "Services Host via Bun + built bundle")
+    };
+    Ok(BackendLaunch {
+        program: bun.to_string_lossy().into_owned(),
+        args: vec![entry.to_string_lossy().into_owned()],
+        envs,
+        describe: description.into(),
+    })
+}
+
+fn source_entry(start: &Path) -> Option<PathBuf> {
     let root = start.ancestors().find(|root| {
         root.join("packages/server/src/entry-stdio.ts").is_file()
             && root
@@ -45,22 +68,7 @@ fn bun_source_launch(start: &Path) -> Option<BackendLaunch> {
                 .is_file()
     })?;
     let script = root.join("apps/zcode-gpui/scripts/services_host.ts");
-    let bun = find_bun().filter(|_| script.is_file())?;
-    let mut envs = common_backend_envs();
-    if std::env::var_os("ZCODE_BUILTIN_PROVIDER_CONFIG_FILE").is_none()
-        && let Some(config) = installed_builtin_provider_config()
-    {
-        envs.push((
-            "ZCODE_BUILTIN_PROVIDER_CONFIG_FILE".into(),
-            config.to_string_lossy().into_owned(),
-        ));
-    }
-    Some(BackendLaunch {
-        program: bun.to_string_lossy().into_owned(),
-        args: vec![script.to_string_lossy().into_owned()],
-        envs,
-        describe: "Services Host via bun + branch source".into(),
-    })
+    script.is_file().then_some(script)
 }
 
 /// The installed Desktop's production Built-in Provider release, so the shared
@@ -76,42 +84,40 @@ fn installed_builtin_provider_config() -> Option<PathBuf> {
     .find(|candidate| candidate.is_file())
 }
 
-fn bundle_launch(source: &Path) -> Result<BackendLaunch, String> {
-    let bundle = std::env::var_os("ZCODE_GPUI_SERVICES_BUNDLE")
-        .map(PathBuf::from)
-        .or_else(|| repository_bundle(source))
-        .filter(|path| path.is_file())
-        .ok_or(
-            "Services Host is unavailable: install bun and the workspace (bun install), \
-             or build the existing server bundle",
-        )?;
-    let bundle = bundle.to_string_lossy().into_owned();
-    let mut envs = common_backend_envs();
-    let (program, args) = if let Some(runtime) = std::env::var_os("ZCODE_GPUI_SERVICES_RUNTIME") {
-        // 显式 runtime 也可能是 Electron；该开关让它执行已有 Node 入口，普通 Node 会忽略它。
-        envs.retain(|(key, _)| !key.eq_ignore_ascii_case("ELECTRON_RUN_AS_NODE"));
-        envs.push(("ELECTRON_RUN_AS_NODE".into(), "1".into()));
-        (PathBuf::from(runtime), vec!["--no-warnings".into(), bundle])
-    } else {
-        // 修复原因：这里曾回退到已安装的 ZCode Desktop（ZCode.exe）。GPUI 不得拉起原版
-        // ZCode，没有显式 runtime 时只用 bun。
-        let bun = find_bun().ok_or("Services runtime is unavailable: install bun")?;
-        (bun, vec![bundle])
-    };
-    if !program.is_file() {
-        return Err("Services runtime executable is unavailable".into());
-    }
-    Ok(BackendLaunch {
-        program: program.to_string_lossy().into_owned(),
-        args,
-        envs,
-        describe: "Services Host via built bundle".into(),
-    })
-}
-
 fn repository_bundle(start: &Path) -> Option<PathBuf> {
     start
         .ancestors()
         .map(|root| root.join("packages/server/dist/remote/zcode-server.cjs"))
         .find(|candidate| candidate.is_file())
+}
+
+#[test]
+fn source_and_bundle_entries_use_only_bun() {
+    let checkout = tempfile::tempdir().unwrap();
+    let root = checkout.path();
+    let source = root.join("apps/zcode-gpui/scripts/services_host.ts");
+    let bundle = root.join("packages/server/dist/remote/zcode-server.cjs");
+    let entry = root.join("packages/server/src/entry-stdio.ts");
+    let shared = root.join("node_modules/@zcode/shared/package.json");
+    let runtime = find_bun().expect("Services RPC tests require Bun");
+    for path in [&source, &bundle, &entry, &shared] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"").unwrap();
+    }
+    let check = |override_path, expected: &Path| {
+        let launch = resolve_launch(root, override_path).unwrap();
+        assert_eq!(Path::new(&launch.program), runtime);
+        assert_eq!(launch.args, [expected.to_string_lossy()]);
+        assert!(
+            !launch
+                .envs
+                .iter()
+                .any(|(key, _)| key == "ELECTRON_RUN_AS_NODE")
+        );
+    };
+    check(None, &source);
+    check(Some(bundle.clone()), &bundle);
+    assert!(resolve_launch(root, Some(root.join("missing.cjs"))).is_err());
+    std::fs::remove_file(source).unwrap();
+    check(None, &bundle);
 }

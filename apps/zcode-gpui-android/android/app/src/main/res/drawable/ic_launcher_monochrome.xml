@@ -1,18 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed-icon layer (Android 13+): the GCode mark in one colour. -->
+<!-- Android 13+ themed-icon layer. Keep the foreground geometry. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:pathData="M68.98,41.46 A19.9,19.9 0 1 0 73.9,54 H62.78"
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="8.19"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round" />
-    <path
-        android:pathData="M49.32,48.44 h5.27 a1.17,1.17 0 0 1 1.17,1.17 v8.78 a1.17,1.17 0 0 1 -1.17,1.17 h-5.27 a1.17,1.17 0 0 1 -1.17,-1.17 v-8.78 a1.17,1.17 0 0 1 1.17,-1.17 z"
-        android:fillColor="#FFFFFFFF" />
+    android:viewportWidth="720"
+    android:viewportHeight="720">
+    <group android:translateX="104" android:translateY="104">
+        <path
+            android:pathData="M416 144 L362 192 C336 164 304 150 260 150 C194 150 152 193 152 256 C152 319 194 362 260 362 C302 362 337 351 362 330 V304 H288 V240 H432 V360 C394 405 336 432 260 432 C153 432 80 359 80 256 C80 153 153 80 260 80 C326 80 379 101 416 144 Z"
+            android:fillColor="#FFFFFFFF" />
+        <path
+            android:pathData="M200 208 H248 Q256 208 256 216 V296 Q256 304 248 304 H200 Q192 304 192 296 V216 Q192 208 200 208 Z"
+            android:fillColor="#FFFFFFFF" />
+    </group>
 </vector>

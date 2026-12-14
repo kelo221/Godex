@@ -2,42 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const DEFAULT_VOICE: &str = "af_sky";
+pub const DEFAULT_VOICE: &str = "phonon-en-default";
 pub const SPEED_RANGE: std::ops::RangeInclusive<f32> = 0.5..=2.0;
 pub const VOLUME_RANGE: std::ops::RangeInclusive<f32> = 0.0..=1.0;
-
-/// English Kokoro voices (`a*` American, `b*` British), offered before the
-/// sidecar has reported its own list.
-pub const KNOWN_VOICES: &[&str] = &[
-    "af_alloy",
-    "af_aoede",
-    "af_bella",
-    "af_heart",
-    "af_jessica",
-    "af_kore",
-    "af_nicole",
-    "af_nova",
-    "af_river",
-    "af_sarah",
-    "af_sky",
-    "am_adam",
-    "am_echo",
-    "am_eric",
-    "am_fenrir",
-    "am_liam",
-    "am_michael",
-    "am_onyx",
-    "am_puck",
-    "am_santa",
-    "bf_alice",
-    "bf_emma",
-    "bf_isabella",
-    "bf_lily",
-    "bm_daniel",
-    "bm_fable",
-    "bm_george",
-    "bm_lewis",
-];
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -69,13 +36,7 @@ impl VoiceSettings {
         if !self.volume.is_finite() || !VOLUME_RANGE.contains(&self.volume) {
             return Err("Voice volume must be between 0 and 1".into());
         }
-        let name_ok = (self.voice.starts_with('a') || self.voice.starts_with('b'))
-            && self.voice.len() <= 32
-            && self
-                .voice
-                .chars()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-        if !name_ok {
+        if self.voice != DEFAULT_VOICE {
             return Err("Unknown voice".into());
         }
         Ok(())
@@ -142,13 +103,14 @@ mod tests {
     }
 
     #[test]
-    fn known_voices_are_valid() {
-        for voice in KNOWN_VOICES {
+    fn only_the_phonon_english_default_is_valid() {
+        assert_eq!(DEFAULT_VOICE, "phonon-en-default");
+        for id in ["af_sky", "bm_george", "another_voice", ""] {
             let settings = VoiceSettings {
-                voice: (*voice).into(),
+                voice: id.into(),
                 ..VoiceSettings::default()
             };
-            assert!(settings.validate().is_ok(), "{voice}");
+            assert!(settings.validate().is_err(), "{id}");
         }
     }
 }

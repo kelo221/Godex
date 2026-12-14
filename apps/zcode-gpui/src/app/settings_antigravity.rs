@@ -49,8 +49,8 @@ pub(crate) fn confirm_text(confirm: &Confirm, account: &Account) -> &'static str
             "已保存的 API 密钥将被删除。",
         ),
         (Confirm::Remove(_), true) => label(
-            "Remove this account from GCode? The agy Google login itself stays.",
-            "从 GCode 中移除此账号？agy 自身的 Google 登录会保留。",
+            "Remove this account from Godex? The agy Google login itself stays.",
+            "从 Godex 中移除此账号？agy 自身的 Google 登录会保留。",
         ),
         (Confirm::Remove(_), false) => label(
             "Remove this account and its stored key?",
@@ -171,8 +171,8 @@ impl RootView {
                     )
                     .child(note(
                         label(
-                            "Google Antigravity CLI (agy) accounts. GCode runs agy as an agent for these accounts.",
-                            "Google Antigravity CLI（agy）账号。GCode 以智能体方式运行 agy。",
+                            "Google Antigravity CLI (agy) accounts. Godex runs agy as an agent for these accounts.",
+                            "Google Antigravity CLI（agy）账号。Godex 以智能体方式运行 agy。",
                         ),
                         theme.subtle,
                     )),
@@ -212,12 +212,12 @@ impl RootView {
                 theme.warning,
             ),
         };
-        // 合规（Antigravity 条款）：GCode 不按额度自动换号，也不碰 agy 的登录凭据；
+        // 合规（Antigravity 条款）：Godex 不按额度自动换号，也不碰 agy 的登录凭据；
         // 只有用户点「使用」才换账号，换 Google 账号走 agy 自己的退出 / 登录。
         pane = pane.child(note(&cli.0, cli.1)).child(note(
             label(
-                "GCode uses one account at a time and never switches on its own. To use another Google account, sign out and sign in again through agy.",
-                "GCode 一次只使用一个账号，不会自动切换。要换 Google 账号，请通过 agy 退出后重新登录。",
+                "Godex uses one account at a time and never switches on its own. To use another Google account, sign out and sign in again through agy.",
+                "Godex 一次只使用一个账号，不会自动切换。要换 Google 账号，请通过 agy 退出后重新登录。",
             ),
             theme.subtle,
         ));

@@ -18,6 +18,44 @@ fn highlights_rust_keywords_and_strings() {
 }
 
 #[test]
+fn nosferatu_colors_rust_and_nested_json_by_role() {
+    let palette = crate::shared::theme::active_theme();
+    let rust = highlight("fn sample() { let n: i32 = 42; } // dusk", "rust");
+    let json = highlight(r#"{"outer":{"key":"value"}}"#, "json");
+    for (line, token, expected) in [
+        (&rust[0], "fn", palette.warning),
+        (&rust[0], "sample", palette.success),
+        (&rust[0], "n", palette.foreground),
+        (&rust[0], "i32", palette.info),
+        (&rust[0], "42", palette.reasoning),
+        (&rust[0], "dusk", palette.subtle),
+        (&json[0], "outer", palette.brand),
+        (&json[0], "key", palette.brand),
+        (&json[0], "value", palette.tool),
+    ] {
+        let span = line.iter().find(|s| s.text.trim() == token).unwrap();
+        assert_eq!(
+            crate::shared::theme_colors::color(span.color),
+            expected,
+            "{token}"
+        );
+    }
+}
+
+#[test]
+fn typescript_fences_highlight_common_script_syntax() {
+    for lang in ["ts", "typescript", "tsx"] {
+        let lines = highlight("const port = 3000;", lang);
+        assert!(
+            lines[0]
+                .iter()
+                .any(|span| span.color == 0xb2a5bb && span.text == "3000"),
+            "{lang}: {lines:?}"
+        );
+    }
+}
+
+#[test]
 fn unknown_language_falls_back_to_plain() {
     let lines = highlight("just text\n", "not-a-real-lang");
     assert_eq!(lines.len(), 1);

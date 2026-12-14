@@ -1,5 +1,5 @@
-//! Legacy color token IDs, the GCode theme and the typography ladder. The constants
-//! below are only identities resolved by `theme_colors::color` to the Dracula palette
+//! Legacy color token IDs, the Godex theme and the typography ladder. The constants
+//! below are only identities resolved by `theme_colors::color` to the Nosferatu palette
 //! (`theme_palette.rs`); their numeric values are not the colors drawn.
 
 #![allow(dead_code)]
@@ -44,9 +44,9 @@ pub const SELECTED: u32 = 0x262524;
 pub const TEXT: u32 = 0xf3f1f0;
 pub const MUTED: u32 = 0x94928f;
 pub const ACCENT: u32 = 0x2dd4bf;
-pub const USER_BLUE: u32 = 0x77abec;
+pub const USER_BLUE: u32 = 0xec933f;
 pub const REASONING: u32 = 0xa78bfa;
-pub const TOOL: u32 = 0xe8b45e;
+pub const TOOL: u32 = 0xf1c760;
 pub const AMBER: u32 = 0xe8b45e;
 pub const WARNING: u32 = 0xe8b45e;
 pub const DANGER: u32 = 0xe5756e;
@@ -71,10 +71,10 @@ pub const INVERSE: u32 = 0x0a0a0b;
 
 pub use crate::shared::theme_palette::ThemePalette;
 
-/// GCode ships a single theme (Dracula); the stored `theme`/`themePreference`
+/// Godex ships a single theme (Nosferatu); the stored `theme`/`themePreference`
 /// values are kept in `setting.json` for the official app but no longer read.
 pub fn active_theme() -> ThemePalette {
-    ThemePalette::dracula()
+    ThemePalette::nosferatu()
 }
 
 pub fn apply_theme(cx: &mut gpui::App) {

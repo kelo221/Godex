@@ -19,6 +19,8 @@ mod composer;
 mod conversation;
 mod dictation;
 mod files;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod godex_memory;
 mod provider_settings;
 pub mod remote;
 mod review;
@@ -26,6 +28,8 @@ mod secrets;
 mod sessions;
 mod shared;
 mod system_prompt;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod tasks;
 mod terminal;
 mod transcript;
 mod voice;
@@ -192,7 +196,7 @@ pub fn desktop_main() {
         .run(move |cx: &mut App| open_window(cx, startup));
 }
 
-/// Open the GCode window. Shared by the desktop and Android entries; call it
+/// Open the Godex window. Shared by the desktop and Android entries; call it
 /// from the platform application's `run` callback.
 pub fn open_window(cx: &mut App, startup: Startup) {
     let Startup {
@@ -219,11 +223,11 @@ pub fn open_window(cx: &mut App, startup: Startup) {
     };
     let window_state = shared::window_state::load_window_state();
     let initial_bounds = window_state.to_window_bounds(cx);
-    cx.open_window(
+    let opening = cx.open_window(
         WindowOptions {
             window_bounds: Some(initial_bounds),
             titlebar: Some(TitlebarOptions {
-                title: Some("GCode".into()),
+                title: Some("Godex".into()),
                 ..Default::default()
             }),
             ..Default::default()
@@ -239,6 +243,10 @@ pub fn open_window(cx: &mut App, startup: Startup) {
             let root = cx.new(|cx| {
                 let mut root = RootView::new(state, cx);
                 root.restore_open_folders(cx);
+                #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                if !remote_client {
+                    root.start_memory_check(cx);
+                }
                 if let Some(section) = settings_section {
                     root.open_settings_section(section, window, cx);
                 }
@@ -262,7 +270,11 @@ pub fn open_window(cx: &mut App, startup: Startup) {
             }
             root
         },
-    )
-    .expect("failed to open window");
-    cx.activate(true);
+    );
+    // GPUI 0.3 异步创建窗口，必须保留任务并在创建成功后激活应用。
+    cx.spawn(async move |cx| {
+        opening.await.expect("failed to open window");
+        cx.update(|cx| cx.activate(true));
+    })
+    .detach();
 }

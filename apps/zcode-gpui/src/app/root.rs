@@ -1,5 +1,4 @@
-//! Root layout: sidebar (all projects + sessions), header selectors, chat
-//! transcript, mode bar and composer.
+//! Window layout, workspace navigation, transcript and composer.
 
 use crate::app::dock::{DockTab, ToggleDock};
 use crate::app::store::AppState;
@@ -20,14 +19,13 @@ use std::sync::atomic::AtomicBool;
 
 pub struct RootView {
     pub(crate) state: Entity<AppState>,
-    /// Virtualized transcript state (see transcript/list.rs).
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    pub(super) task_editors: super::task_view::TaskEditors,
     pub(crate) list_state: ListState,
     pub(crate) row_index: Vec<u64>,
     pub(crate) last_bounds: (u64, u64),
-    /// Session-scoped row IDs require a list reset when switching conversations.
     pub(crate) last_session: Option<String>,
     pub(crate) follow_bottom: Arc<AtomicBool>,
-    /// Transcript area focus: clicking it releases the composer so Home/End scroll.
     pub(crate) transcript_focus: gpui::FocusHandle,
     pub(crate) last_row_count: usize,
     pub(crate) last_first_row_id: u64,
@@ -38,6 +36,8 @@ pub struct RootView {
     pub(crate) expanded_folds: HashSet<u64>,
     pub(crate) plan_expanded: bool,
     pub(crate) agents_expanded: bool,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    pub(crate) agent_dock: crate::app::dock::AgentDock,
     /// Destructive action awaiting a second click ("del:<sid>", "undo:<rowId>").
     pub(crate) confirm: Option<String>,
     /// Question picks per interaction: interactionId → question index → option values.
@@ -83,8 +83,7 @@ pub struct RootView {
 }
 
 impl RootView {
-    /// False on the phone build: the dock (git review, files, workflows,
-    /// plugins) and the terminal act on this device, not the desktop.
+    /// The local dock and terminal are unavailable to remote phone clients.
     pub(crate) fn desktop_tools(&self, cx: &gpui::App) -> bool {
         !self.state.read(cx).phone_client.enabled
     }
@@ -104,6 +103,8 @@ impl RootView {
         Self {
             state,
             composer_compact: true,
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            task_editors: Default::default(),
             autocomplete_pick: Default::default(),
             conversation_column: 672.,
             mobile_page: Default::default(),
@@ -121,6 +122,8 @@ impl RootView {
             expanded_folds: HashSet::new(),
             plan_expanded: false,
             agents_expanded: true,
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            agent_dock: Default::default(),
             confirm: None,
             question_picks: HashMap::new(),
             question_steps: HashMap::new(),
@@ -245,7 +248,6 @@ impl Render for RootView {
             .unwrap_or_default();
         let queue = state.active_conversation().and_then(|c| c.queue.clone());
         let intent = state.composer_intent.clone();
-        // Reconcile the virtual list with the model before building elements.
         self.sync_list(row_count, first_row_id, cx);
         let rows_empty = row_count == 0;
         // Auto-refresh the Review pane when a turn finishes writing files.
@@ -265,9 +267,7 @@ impl Render for RootView {
             }
             self.last_phase = phase.clone();
         }
-        // Desktop parity: a turn with a plan opens the side panel once, so the
-        // progress capsule is visible without hunting for it. A manual close
-        // is respected for the rest of the turn.
+        // Auto-open once per plan turn and respect a manual close.
         let plan_present = plan.as_ref().is_some_and(|p| !p.items.is_empty());
         if plan_present
             && !self.last_plan_present

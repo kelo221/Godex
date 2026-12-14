@@ -1,29 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- GCode mark: apps/zcode-gpui/assets/brand/gcode.svg scaled into the 66dp safe zone. -->
+<!-- Same paths as assets/brand/gcode.svg, centered in a 720-unit viewport. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:pathData="M68.98,41.46 A19.9,19.9 0 1 0 73.9,54 H62.78"
-        android:fillColor="#00000000"
-        android:strokeWidth="8.19"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round">
-        <aapt:attr name="android:strokeColor">
-            <gradient
-                android:type="linear"
-                android:startX="32.93"
-                android:startY="30.59"
-                android:endX="75.07"
-                android:endY="77.41"
-                android:startColor="#FFBD93F9"
-                android:endColor="#FFFF79C6" />
-        </aapt:attr>
-    </path>
-    <path
-        android:pathData="M49.32,48.44 h5.27 a1.17,1.17 0 0 1 1.17,1.17 v8.78 a1.17,1.17 0 0 1 -1.17,1.17 h-5.27 a1.17,1.17 0 0 1 -1.17,-1.17 v-8.78 a1.17,1.17 0 0 1 1.17,-1.17 z"
-        android:fillColor="#FF50FA7B" />
+    android:viewportWidth="720"
+    android:viewportHeight="720">
+    <group android:translateX="104" android:translateY="104">
+        <path android:pathData="M416 144 L362 192 C336 164 304 150 260 150 C194 150 152 193 152 256 C152 319 194 362 260 362 C302 362 337 351 362 330 V304 H288 V240 H432 V360 C394 405 336 432 260 432 C153 432 80 359 80 256 C80 153 153 80 260 80 C326 80 379 101 416 144 Z">
+            <aapt:attr name="android:fillColor">
+                <gradient
+                    android:type="linear"
+                    android:startX="128"
+                    android:startY="128"
+                    android:endX="384"
+                    android:endY="384"
+                    android:startColor="#FFC8A273"
+                    android:endColor="#FFEC933F" />
+            </aapt:attr>
+        </path>
+        <path
+            android:pathData="M200 208 H248 Q256 208 256 216 V296 Q256 304 248 304 H200 Q192 304 192 296 V216 Q192 208 200 208 Z"
+            android:fillColor="#FFCFDAC3" />
+    </group>
 </vector>

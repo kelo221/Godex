@@ -4,7 +4,7 @@
 //! usage stats are Settings-only, as on Desktop (`settingsPageConfig.ts`).
 
 use crate::app::layout::HEADER_HEIGHT;
-use crate::app::layout::{PANEL_RADIUS, SIDE_PANE_WIDTH};
+use crate::app::layout::PANEL_RADIUS;
 use crate::app::root::RootView;
 use crate::shared::theme::ui_size;
 use crate::shared::theme::{BORDER, HOVER, MUTED, PANEL, SELECTED, TEXT};
@@ -19,9 +19,17 @@ use gpui::{
 
 actions!(zcode_gpui, [ToggleDock]);
 
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+#[path = "agents_dock.rs"]
+mod agents_dock;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+pub(crate) use agents_dock::AgentDock;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DockTab {
     Review,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    Agents,
     Files,
     Workflows,
 }
@@ -30,12 +38,20 @@ pub enum DockTab {
 pub const DOCK_WIDTH: f32 = 340.;
 /// Desktop `max-h-[min(64dvh,32rem)]`: the panel never exceeds 540px.
 pub const DOCK_MAX_HEIGHT: f32 = 540.;
-const TABS: [DockTab; 3] = [DockTab::Review, DockTab::Files, DockTab::Workflows];
+const TABS: &[DockTab] = &[
+    DockTab::Review,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    DockTab::Agents,
+    DockTab::Files,
+    DockTab::Workflows,
+];
 
 impl DockTab {
     pub fn label(self) -> &'static str {
         match self {
             DockTab::Review => "Review",
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            DockTab::Agents => crate::shared::i18n::label("Agents", "智能体"),
             DockTab::Files => "Files",
             DockTab::Workflows => "Workflows",
         }
@@ -46,12 +62,17 @@ impl RootView {
     /// The whole dock column, shown when `dock_open`. Docked it is a full-height
     /// side panel beside the centre panel; on narrow windows it floats over the
     /// transcript instead.
-    pub(crate) fn dock_pane(&mut self, docked: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn dock_pane(
+        &mut self,
+        docked: bool,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         self.sync_dock_workspace(cx);
         let active = self.dock_tab;
         div()
             .when(docked, |el| {
-                el.w(px(SIDE_PANE_WIDTH))
+                el.w(px(width))
                     .flex_none()
                     .h_full()
                     .rounded(px(PANEL_RADIUS))
@@ -93,7 +114,7 @@ impl RootView {
                             .flex()
                             .items_center()
                             .gap_0p5()
-                            .children(TABS.map(|tab| {
+                            .children(TABS.iter().copied().map(|tab| {
                                 let selected = tab == active;
                                 div()
                                     .id(SharedString::from(format!("dock-tab-{}", tab.label())))
@@ -139,6 +160,8 @@ impl RootView {
                     .flex_col()
                     .child(match active {
                         DockTab::Review => self.review_pane(cx),
+                        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                        DockTab::Agents => self.agents_pane(cx),
                         DockTab::Files => self.files_pane(cx),
                         DockTab::Workflows => self.workflows_pane(cx),
                     }),
@@ -150,6 +173,8 @@ impl RootView {
     pub(crate) fn on_dock_tab(&mut self, tab: DockTab, cx: &mut Context<Self>) {
         match tab {
             DockTab::Review => self.sync_git_workspace(cx),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            DockTab::Agents => {}
             DockTab::Files => self.ensure_files_loaded(cx),
             DockTab::Workflows => {}
         }
@@ -161,6 +186,8 @@ impl RootView {
     fn sync_dock_workspace(&mut self, cx: &mut Context<Self>) {
         match self.dock_tab {
             DockTab::Review => self.sync_git_workspace(cx),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            DockTab::Agents => {}
             DockTab::Files => self.ensure_files_loaded(cx),
             DockTab::Workflows => {}
         }

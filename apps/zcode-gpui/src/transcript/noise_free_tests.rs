@@ -8,6 +8,10 @@ use crate::conversation::model::ConversationState;
 use gpui::{MouseButton, TestApp, TestAppWindow, px, size};
 use std::sync::Arc;
 
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+#[path = "activity_tests.rs"]
+mod activity_tests;
+
 fn tool(row_id: u64, name: &str, status: &str) -> Row {
     Row::ToolCall {
         row_id,
@@ -227,8 +231,7 @@ fn fold_line_expands_its_run_and_the_toggle_turns_folding_off() {
     window.simulate_click(targets["noise-fold-2"].center(), MouseButton::Left);
     window.read(|v, _| assert!(v.expanded_folds.contains(&2)));
 
-    let toggle = app.read(|cx| cx.global::<TestTargets>().0["composer-noise-free"].center());
-    window.simulate_click(toggle, MouseButton::Left);
+    window.simulate_click(targets["composer-noise-free"].center(), MouseButton::Left);
     app.read(|cx| {
         let owner = cx
             .global::<crate::shared::preferences::PreferenceOwner>()

@@ -18,12 +18,10 @@ impl RootView {
             self.inspection_feedback(crate::app::inspection_view::InspectionKind::Usage, cx);
         let usage = self.state.read(cx).active_usage().cloned();
 
-        div()
-            .flex_1()
-            .flex()
-            .flex_col()
-            .bg(rgb(PANEL))
-            .min_h_0()
+        let panel = div().flex_1().flex().flex_col().bg(rgb(PANEL)).min_h_0();
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let panel = panel.when(self.desktop_tools(cx), |el| el.child(self.godex_card(cx)));
+        panel
             .child(self.render_usage_header(cx))
             .child(feedback)
             .child(match usage {

@@ -29,11 +29,11 @@ fn syntax_set() -> &'static SyntaxSet {
     SET.get_or_init(SyntaxSet::load_defaults_newlines)
 }
 
-/// Dracula (MIT, dracula/textmate), matching the app palette.
+/// Nosferatu palette with TextMate rules adapted from dracula/textmate (MIT).
 fn theme() -> &'static syntect::highlighting::Theme {
     static THEME: OnceLock<syntect::highlighting::Theme> = OnceLock::new();
     THEME.get_or_init(|| {
-        let bytes = include_bytes!("../../../assets/syntax/Dracula.tmTheme");
+        let bytes = include_bytes!("../../../assets/syntax/Nosferatu.tmTheme");
         ThemeSet::load_from_reader(&mut std::io::Cursor::new(&bytes[..])).unwrap_or_default()
     })
 }
@@ -94,7 +94,16 @@ pub fn highlight(code: &str, lang: &str) -> Vec<CodeLine> {
     }
     // Unknown languages render in the UI text color instead of the syntect
     // theme's default, so they match the surrounding card.
-    let Some(syntax) = syntax_set().find_syntax_by_token(lang) else {
+    // 内置语法集缺少 TypeScript 时，复用 JavaScript 高亮共享语法，避免整段代码退回纯文本。
+    let syntaxes = syntax_set();
+    let Some(syntax) =
+        syntaxes
+            .find_syntax_by_token(lang)
+            .or_else(|| match lang.to_ascii_lowercase().as_str() {
+                "ts" | "typescript" | "tsx" | "jsx" => syntaxes.find_syntax_by_token("js"),
+                _ => None,
+            })
+    else {
         return plain();
     };
     let mut hl = HighlightLines::new(syntax, theme());

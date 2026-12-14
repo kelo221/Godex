@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 
 describe("tabs", () => {
-  it("newTab opens a background tab in a ZCode group and lists it as active", async () => {
+  it("newTab opens a background tab in a Godex group and lists it as active", async () => {
     const created = await run({ method: "newTab" });
     expect(created.ok).toBe(true);
     expect(created.tab).toMatchObject({ url: "about:blank", active: true });
@@ -57,7 +57,7 @@ describe("tabs", () => {
     });
     const chromeTab = [...fake.tabs.values()][0]!;
     expect(chromeTab.active).toBe(false);
-    expect(fake.groupTitles.get(chromeTab.groupId)).toBe("ZCode");
+    expect(fake.groupTitles.get(chromeTab.groupId)).toBe("Godex");
 
     await run({ method: "nameSession", name: "Fix login" });
     expect(fake.groupTitles.get(chromeTab.groupId)).toBe("Fix login");

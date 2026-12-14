@@ -1,18 +1,15 @@
-//! `AppState` glue for voice: answers `interaction/speak`, owns the sidecar
-//! lifecycle (lazy spawn, events, idle unload) and announces fallback lines
-//! after conversation frames apply.
+//! GPUI admission, event dispatch and conversation fallbacks for desktop voice.
 
-use super::process::{self, Sidecar, SidecarEvent};
+#[cfg(not(target_os = "android"))]
+use super::process::{SpeechLine, Worker};
 use super::rules::{self, RejectReason};
 use super::{VoiceStatus, settings};
 use crate::app::store::AppState;
 use crate::shared::voice_settings::VoiceSettings;
+#[cfg(not(target_os = "android"))]
 use futures::StreamExt;
 use gpui::Context;
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
-
-const IDLE_CHECK: Duration = Duration::from_secs(5);
 
 /// Conversation state captured before a frame applies.
 pub(crate) struct VoiceBefore {
@@ -53,7 +50,7 @@ impl AppState {
             if message.is_empty() {
                 return Err(RejectReason::Unavailable);
             }
-            self.voice_say(message, &settings, cx)
+            self.voice_announce(message, &settings, cx)
         });
         let result = match outcome {
             Ok(()) => {
@@ -71,47 +68,98 @@ impl AppState {
         true
     }
 
-    /// Speaks `text` with the given settings (Speak tool, fallback lines and
-    /// the Settings test button). A failed engine is respawned to retry, but
-    /// the call itself reports `unavailable` rather than claim it was spoken.
+    /// Never queue a line for which the agent received an unavailable result.
+    /// Settings Test voice calls voice_say directly so it can retry a failed engine.
+    fn voice_announce(
+        &mut self,
+        text: &str,
+        settings: &VoiceSettings,
+        cx: &mut Context<Self>,
+    ) -> Result<(), RejectReason> {
+        if self
+            .voice
+            .as_ref()
+            .is_some_and(|v| matches!(v.status, VoiceStatus::Failed { .. }))
+        {
+            return Err(RejectReason::Unavailable);
+        }
+        self.voice_say(text, settings, cx)
+    }
+
+    #[cfg(target_os = "android")]
+    pub(crate) fn voice_say(
+        &mut self,
+        _: &str,
+        _: &VoiceSettings,
+        _: &mut Context<Self>,
+    ) -> Result<(), RejectReason> {
+        Err(RejectReason::Unavailable)
+    }
+
+    #[cfg(not(target_os = "android"))]
     pub(crate) fn voice_say(
         &mut self,
         text: &str,
         settings: &VoiceSettings,
         cx: &mut Context<Self>,
     ) -> Result<(), RejectReason> {
-        let was_failed = self
-            .voice
-            .as_ref()
-            .is_some_and(|v| matches!(v.status, VoiceStatus::Failed { .. }));
-        self.ensure_voice_sidecar(cx)?;
         let voice = self.voice.as_mut().ok_or(RejectReason::Unavailable)?;
+        if voice.worker.is_none() {
+            let (tx, mut rx) = futures::channel::mpsc::unbounded();
+            voice.generation += 1;
+            let worker = Worker::spawn(voice.generation, tx).map_err(|error| {
+                voice.status = VoiceStatus::Failed {
+                    code: "worker".into(),
+                    message: format!("Voice worker could not start: {error}"),
+                };
+                RejectReason::Unavailable
+            })?;
+            voice.worker = Some(worker);
+            cx.spawn(async move |this, cx| {
+                while let Some((generation, event)) = rx.next().await {
+                    if this
+                        .update(cx, |state, cx| {
+                            if let Some(voice) = state.voice.as_mut()
+                                && voice.apply_worker_event(generation, event)
+                            {
+                                cx.notify();
+                            }
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                }
+            })
+            .detach();
+        }
         voice.next_id += 1;
-        voice.last_activity = Instant::now();
-        let command = json!({
-            "op": "speak",
-            "id": format!("v{}", voice.next_id),
-            "text": text,
-            "voice": settings.voice,
-            "speed": settings.speed,
-            "volume": settings.volume,
-        });
-        let sent = voice.sidecar.as_mut().map(|s| s.send(&command));
-        if !matches!(sent, Some(Ok(()))) {
+        let line = SpeechLine::new(voice.generation, voice.next_id, text, settings);
+        if !voice
+            .worker
+            .as_ref()
+            .is_some_and(|worker| worker.enqueue(line))
+        {
             voice.shutdown();
+            voice.status = VoiceStatus::Failed {
+                code: "worker".into(),
+                message: "Voice worker stopped unexpectedly".into(),
+            };
             return Err(RejectReason::Unavailable);
         }
-        voice.pending += 1;
-        if was_failed {
-            return Err(RejectReason::Unavailable);
+        voice.pending.insert(voice.next_id);
+        if matches!(
+            voice.status,
+            VoiceStatus::NotStarted | VoiceStatus::Failed { .. }
+        ) {
+            voice.status = VoiceStatus::Loading;
         }
         Ok(())
     }
 
-    /// Stops current speech and drops queued lines (voice turned off).
     pub(crate) fn voice_stop(&mut self) {
-        if let Some(sidecar) = self.voice.as_mut().and_then(|v| v.sidecar.as_mut()) {
-            let _ = sidecar.send(&json!({ "op": "stop" }));
+        if let Some(voice) = self.voice.as_mut() {
+            voice.stop();
         }
     }
 
@@ -119,102 +167,6 @@ impl AppState {
         if let Some(voice) = self.voice.as_mut() {
             voice.window_active = active;
         }
-    }
-
-    fn ensure_voice_sidecar(&mut self, cx: &mut Context<Self>) -> Result<(), RejectReason> {
-        let voice = self.voice.as_mut().ok_or(RejectReason::Unavailable)?;
-        if voice.sidecar.is_some() {
-            return Ok(());
-        }
-        let Some(exe) = process::locate() else {
-            voice.status = VoiceStatus::Missing;
-            return Err(RejectReason::Unavailable);
-        };
-        let (tx, mut rx) = futures::channel::mpsc::unbounded();
-        let sidecar = match Sidecar::spawn(&exe, &process::model_dir(), tx) {
-            Ok(sidecar) => sidecar,
-            Err(error) => {
-                voice.status = VoiceStatus::Failed {
-                    code: "spawn_failed".into(),
-                    message: error.to_string(),
-                };
-                return Err(RejectReason::Unavailable);
-            }
-        };
-        voice.generation += 1;
-        let generation = voice.generation;
-        voice.sidecar = Some(sidecar);
-        voice.status = VoiceStatus::Loading;
-        voice.last_activity = Instant::now();
-        self.push_log(format!("voice sidecar started: {}", exe.display()));
-        cx.spawn(async move |this, cx| {
-            while let Some(event) = rx.next().await {
-                let alive = this
-                    .update(cx, |state, cx| {
-                        state.handle_voice_event(generation, event, cx)
-                    })
-                    .is_ok();
-                if !alive {
-                    break;
-                }
-            }
-        })
-        .detach();
-        cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor().timer(IDLE_CHECK).await;
-                let keep = this
-                    .update(cx, |state, cx| state.check_voice_idle(generation, cx))
-                    .unwrap_or(false);
-                if !keep {
-                    break;
-                }
-            }
-        })
-        .detach();
-        Ok(())
-    }
-
-    fn handle_voice_event(&mut self, generation: u64, event: SidecarEvent, cx: &mut Context<Self>) {
-        let Some(voice) = self.voice.as_mut().filter(|v| v.generation == generation) else {
-            return;
-        };
-        let mut log = None;
-        match event {
-            SidecarEvent::Event(event) => {
-                voice.apply_event(&event);
-                if event.get("event").and_then(Value::as_str) == Some("error") {
-                    log = Some(format!("voice: {event}"));
-                }
-                // A failed engine can't recover in place; the next speak
-                // respawns it to retry.
-                if matches!(voice.status, VoiceStatus::Failed { .. }) {
-                    voice.sidecar = None;
-                }
-            }
-            SidecarEvent::Exited => voice.shutdown(),
-        }
-        if let Some(line) = log {
-            self.push_log(line);
-        }
-        cx.notify();
-    }
-
-    /// Returns whether the idle timer for `generation` should keep running.
-    fn check_voice_idle(&mut self, generation: u64, cx: &mut Context<Self>) -> bool {
-        let Some(voice) = self.voice.as_mut().filter(|v| v.generation == generation) else {
-            return false;
-        };
-        if !voice.running() {
-            return false;
-        }
-        if voice.idle_expired(Instant::now()) {
-            voice.shutdown();
-            self.push_log("voice sidecar unloaded after idle".into());
-            cx.notify();
-            return false;
-        }
-        true
     }
 
     pub(crate) fn voice_before_frame(&self, topic: &str) -> Option<VoiceBefore> {
@@ -255,7 +207,7 @@ impl AppState {
         };
         let settings = settings(cx);
         if rules::speak_gate(&settings, voice.window_active).is_ok() {
-            let _ = self.voice_say(kind.line(), &settings, cx);
+            let _ = self.voice_announce(kind.line(), &settings, cx);
         }
     }
 }

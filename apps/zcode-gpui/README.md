@@ -1,8 +1,14 @@
-# GCode (zcode-gpui)
+# Godex desktop
 
-> **Unofficial.** GCode is a community GPUI client for the ZCode CLI backend. It is not an official ZCode product and is not supported by the ZCode team.
+The opt-in [Godex desktop preview](../../docs/superpowers/godex-preview-test.md)
+adds native Codex account and usage checks, a revised composer and a dedicated
+Agents tab. Conversations still use the legacy GCode backend during migration.
+Follow the [preview setup](../../README.md#run-the-preview-from-source) to
+initialize the Codex submodule, build the private server and sign in.
 
-GCode is a native Rust/GPUI frontend for the existing ZCode CLI app-server. The crate and executable keep the name `zcode-gpui`, and settings stay under `~/.zcode`, so existing installs keep working (see [BRANDING.md](BRANDING.md)). Chat, project/session navigation, model and mode selection, basic review/files/terminal panes, a first Settings slice including API-key provider management, Browser Use through your own Helium/Chrome, and agents that speak to you on the PC are implemented. This is **not complete Electron parity**: account-sign-in providers, capability configuration, parts of plugin/workflow management, host-owned task metadata, and native lifecycle/distribution remain incomplete. See [PARITY.md](PARITY.md) and [SETTINGS.md](SETTINGS.md).
+## Compatibility build
+
+The following instructions cover the existing GCode chat runtime and its ZCode app server. The crate and executable keep the name `zcode-gpui`. Existing settings stay under `~/.zcode` so installations keep working. Codex account data lives separately. See [branding](BRANDING.md), [feature coverage](PARITY.md) and [settings](SETTINGS.md).
 
 ## Running
 
@@ -10,7 +16,7 @@ GCode is a native Rust/GPUI frontend for the existing ZCode CLI app-server. The 
 cargo run --release --manifest-path apps/zcode-gpui/Cargo.toml -- --workspace <absolute_project_path>
 ```
 
-GPUI and `gpui_platform` are git-pinned to Zed revision `c408f8efc41e51099a031d98190be773d7a5e713` (the Android app pins the same revision); Ely components are vendored at `2f8b2f687cd1e9b98a7cd29d4e882d09406fc547` in `vendor/ely-gpui-component`, because their git repository is no longer reachable, with small API ports listed in `vendor/ely-gpui-component/VENDORED.md`. The crate uses Rust edition 2024. Dependency versions and platform features are authoritative in `Cargo.toml` and `Cargo.lock`.
+Desktop, Android and Ely pin [standalone GPUI v0.3.0](https://github.com/zed-industries/gpui/tree/v0.3.0) at `531fd5df`. Run `bun run test:godex-sources` from the repository root after changing the pin. Ely components are vendored at `2f8b2f687cd1e9b98a7cd29d4e882d09406fc547` in `vendor/ely-gpui-component`, because their git repository is no longer reachable, with small API ports listed in `vendor/ely-gpui-component/VENDORED.md`. The crate uses Rust edition 2024. Dependency versions and platform features are authoritative in `Cargo.toml` and `Cargo.lock`.
 
 ## Implemented surfaces
 
@@ -20,8 +26,8 @@ GPUI and `gpui_platform` are git-pinned to Zed revision `c408f8efc41e51099a031d9
 - **Safe submission:** Failed enqueue preserves text, attachments, and temporary-file ownership. Explicit rejection restores the originating draft without overwriting newer text or an Edit/Rename operation. An uncertain acknowledgement is reported without automatic resend. A delayed create acknowledgement cannot steal newer navigation.
 - **Tool panes:** Basic Git review with stage/commit/push and diffs, a lazy file tree with text/Markdown and bounded static PNG/JPEG/GIF/WebP/BMP/ICO previews, and a local PTY terminal with scrollback drag selection and Ctrl/Cmd+C copy (Ctrl+C without selection still interrupts). Usage, MCP status listing/Open authorization, plugins, workflows, and subagent views also exist; OAuth opening is owner/connection/query guarded and uses a secret-safe native adapter, not MCP configuration CRUD. The presence of a pane does not imply every management action is implemented.
 - **Plugins and workflows:** Workspace-scoped install/update/enable/uninstall/restore/source management uses checked results and shared pending guards. Personal Source plugin cards expose draft-safe Example Prompt prefill with canonical enabled references; an existing target draft blocks prefill rather than being overwritten. Saved project/global workflows have typed arguments, Run in new chat, definition inspection, saved-run history/Open chat, eligible-run model/concurrency settings, metadata editing, and confirmed Delete/global-to-project Move. Writes preflight the inspected definition and preserve newer edits; existing move destinations are never overwritten. Definitions and scheduling stay backend-owned; unknown outcomes require Reload, not automatic replay or deletion. Read-only plugin Details/Refresh and typed user/workspace configuration are reachable, with masked secret drafts, explicit per-option Clear and confirmed scope-correct Reset. Scoped writes preflight current CLI values, preserve unspecified/newer edits and refresh only their origin. Projected Open run/Open successor and All runs are reachable; a focused amendment follows its exact returned run/tool-call pair only after the authoritative stream contains it. Focused run details show journal-owned artifact metadata with explicit Refresh and distinct loading/empty/unavailable/error states. Markdown deliverables offer bounded latest-version View/Retry/Close through the authorized CLI read, with passive links/images and strict complete-response validation. Store paths are never opened. Other artifact formats, version navigation, cross-project run detail and native lifecycle evidence remain incomplete.
-- **Browser Use:** The agent's browser tool drives tabs in your own Helium or Google Chrome through the ZCode extension (`apps/zcode-browser-extension`) and a small native host (`zcode-browser-host`) that relays to a token-protected loopback bridge in GPUI. Agent tabs open in the background inside a "ZCode" tab group; the agent can also claim and hand back your own tabs. Settings › Browser Use shows the connection, registers the native host (Windows only for now) and opens the extension folder. Recording, downloads and file uploads are not supported yet. See [BROWSER_BRIDGE.md](BROWSER_BRIDGE.md).
-- **Voice:** With Settings › Voice › Let agents speak on, the main agent gets a `Speak` tool and says one short sentence on this PC when it needs you, finishes a task or has a plan ready. GPUI says "Permission needed", "Question waiting" or "Plan ready" itself when such a prompt appears and the agent hasn't spoken that turn. Speech is generated locally by the separate `zcode-voice` program (Kokoro through kokoro-tiny), which downloads its ~350 MB model to `~/.zcode/v2/voice` on first use and exits 30 seconds after its last line finishes (a restart takes about 0.6 s). Voice, speed, volume and "only when GCode isn't focused" are configurable; Test voice works while it is off. Turning it on applies to new or resumed sessions. The phone never speaks and never receives speak requests. See [VOICE.md](VOICE.md).
+- **Browser Use:** The agent's browser tool drives tabs in your own Helium or Google Chrome through the Godex extension (`apps/zcode-browser-extension`) and a small native host (`zcode-browser-host`) that relays to a token-protected loopback bridge in GPUI. Agent tabs open in the background inside a "Godex" tab group; the agent can also claim and hand back your own tabs. Settings › Browser Use shows the connection, registers the native host (Windows only for now) and opens the extension folder. Recording, downloads and file uploads are not supported yet. See [BROWSER_BRIDGE.md](BROWSER_BRIDGE.md).
+- **Voice:** With Settings › Voice › Let agents speak on, the main agent gets a `Speak` tool and says one short sentence on this PC when it needs you, finishes a task or has a plan ready. GPUI says "Permission needed", "Question waiting" or "Plan ready" itself when such a prompt appears and the agent hasn't spoken that turn. Speech uses the pinned English Phonon 31M Q8 model through `ptts` 0.8.5 in a lazy in-process worker; model inference and playback run in GPUI, with no voice sidecar. The model downloads on first use and unloads after 30 seconds idle. There is one default voice; speed, volume and "only when Godex isn't focused" are configurable. Test voice works while it is off. Turning it on applies to new or resumed sessions. The phone never speaks and never receives speak requests. See [VOICE.md](VOICE.md).
 - **Dictation:** When [Hex](https://github.com/anomalyco/hex) is installed, a mic button next to the composer's "+" records the default microphone and streams it to Hex's local API. The live transcript shows above the composer, and the final text is inserted at the caret. Hex's loaded model and language are used. Desktop only. See [DICTATION.md](DICTATION.md).
 - **Secrets:** Settings › Secrets saves a name and value to the OS secret store (`keyring` crate: Windows Credential Manager, macOS Keychain, Linux Secret Service; service `GCode`, account `secret:<NAME>`). Values are write-only in the UI, and only names and workspace scope go to `~/.zcode/v2/gpui_secrets.json`. Each workspace agent receives its in-scope secrets with `secrets/sync` when it becomes ready and after every edit. The agent injects them into Bash (from the next command) and stdio MCP servers (at their next start) and replaces their values with `***` in tool output. The phone never holds secrets. See [SECRETS.md](SECRETS.md).
 - **Settings:** The sidebar gear, command center, and `CmdOrCtrl+,` open the same per-window destination. General has System/English/Chinese language; Appearance has System/light/dark theme and 12–20 px interface font size; Shortcuts supports the commands listed below. Memory persists `memoryEnabled` (default off) and supplies its committed value to CLI runtime-preference requests; it permits configured memory for newly materialized/resumed runtimes, not an active-runtime reset. Back/Escape preserve the workspace, session, and composer. Streams continue while Settings is open. Localization outside Settings and selected primary surfaces is still partial.
@@ -79,7 +85,7 @@ Desktop live delivery (`desktop-continuous`) and recovery delivery (`web-remote-
 | `shared/`                        | Preferences, path resolution, theme/i18n, platform adapters and render utilities          |
 | `browser_bridge/`, `bin/`        | Browser Use bridge, host registration and the `zcode-browser-host` native host            |
 | `remote/`                        | Phone remote control (LAN gateway and phone client)                                       |
-| `voice/`                         | Voice service: `interaction/speak`, fallback lines and the `zcode-voice` sidecar process  |
+| `voice/`                         | Voice service: `interaction/speak`, fallback lines and the in-process Phonon worker       |
 | `secrets/`                       | Secrets vault: OS secret store access and the names/scope index                           |
 
 Slices extend `RootView` and `AppState`. Rust source/test files are capped at 400 lines by `tests/source_limits.rs`. The root TypeScript architecture policy marks this app unmanaged; its successful check is not a Rust ownership audit.
@@ -90,13 +96,9 @@ Slices extend `RootView` and `AppState`. Rust source/test files are capped at 40
 2. The compiled backend beside the GPUI executable: `zcode-backend[.exe]` plus `provider/zcode-builtin.json` (and optionally `node_modules/ripgrep`), produced by `scripts/build_backend.ts`. Skipped unless the provider release is present. `bun run start:gpui` rebuilds it into `target/release` on every launch (about 4 s). Measured on 2026-10-30, an idle agent used 178 MB compiled against 253 MB from source, and was ready in 0.4 s instead of 0.9 s. Rebuild the CLI packages' `dist/` before launching, because the bundle is built from them. `bun run dev:gpui` still runs the agent from source.
 3. Bun plus this branch's CLI source, offered only when its workspace dependencies are installed and built. Bun is found through `BUN_INSTALL`, `PATH`, then `~/.bun/bin`.
 
-GCode never launches the installed official ZCode desktop app (`ZCode.exe`), not for the agent, the Services Host, or plugin MCP servers. It only reads files from that install: its ripgrep and its Built-in Provider release. Plugin MCP servers in the plugin cache shared with Desktop are rebound to the agent's own runtime when they load (`bindPluginHostServersToCurrentRuntime`).
+Godex never launches the installed official ZCode desktop app (`ZCode.exe`), not for the agent, the Services Host, or plugin MCP servers. It only reads files from that install: its ripgrep and its Built-in Provider release. Plugin MCP servers in the plugin cache shared with Desktop are rebound to the agent's own runtime when they load (`bindPluginHostServersToCurrentRuntime`).
 
-The Services Host used by Settings › Subagents resolves separately:
-
-1. `ZCODE_GPUI_SERVICES_RUNTIME` / `ZCODE_GPUI_SERVICES_BUNDLE`: the built `packages/server/dist/remote/zcode-server.cjs` under an Electron-compatible runtime.
-2. Bun plus `scripts/services_host.ts`, which loads the unchanged `packages/server/src/entry-stdio.ts` from source after supplying the build-time version and the production Built-in Provider release (the installed Desktop's copy when present). Needs only `bun install`.
-3. The built bundle under bun.
+Settings › Subagents runs the Services Host with Bun, using the same Bun lookup as the source CLI. An explicit `ZCODE_GPUI_SERVICES_BUNDLE` selects a built entry file. By default the launcher prefers `scripts/services_host.ts` after `bun install`, then looks for `packages/server/dist/remote/zcode-server.cjs`. The source script supplies the build-time version and production Built-in Provider release before loading `packages/server/src/entry-stdio.ts`.
 
 Desktop-exported `GLM_BINARY_PATH` and `ZCODE_AGENT_SERVER_COMMAND` are deliberately not launcher overrides. Children use `env_clear()` and an explicit allowlist, including resolved roots, proxies, supported provider/ripgrep overrides, and custom CA variables.
 
@@ -138,28 +140,22 @@ bun apps/zcode-browser-extension/scripts/build.ts                   # -> apps/zc
 bun run package:gpui                                                # stages host + browser-extension/ into dist/zcode-gpui/
 ```
 
-Load the extension unpacked from `chrome://extensions` (Developer mode on), then click Register in Settings › Browser Use. GPUI finds the extension in `browser-extension/` next to the executable, or in the checkout's `apps/zcode-browser-extension/dist`. Pass `--skip-extension` to the packager to package without bun.
+Load the extension unpacked from `chrome://extensions` (Developer mode on), then click Register in Settings › Browser Use. GPUI finds the extension in `browser-extension/` next to the executable, or in the checkout's `apps/zcode-browser-extension/dist`. Pass `--skip-extension` to omit the browser extension from the package.
 
 ### Voice setup
 
-```sh
-# Needs cmake and libclang (LLVM, or `pip install libclang` and point LIBCLANG_PATH at its `clang/native` dir).
-CMAKE_POLICY_VERSION_MINIMUM=3.5 cargo build --release --manifest-path apps/zcode-voice/Cargo.toml
-bun run package:gpui                  # stages zcode-voice.exe, DirectML.dll and espeak-ng-data/ into dist/zcode-gpui/
-```
-
-GPUI finds `zcode-voice` through `ZCODE_GPUI_VOICE_PROGRAM`, next to its executable, or in the checkout's `apps/zcode-voice/target/{release,debug}`. A dev build reads eSpeak NG data from its own cargo build output, so no system eSpeak install is needed. Pass `--skip-voice` to the packager to package without it; a failed voice build only warns. Packaging currently stages voice on Windows only. See [apps/zcode-voice/README.md](../zcode-voice/README.md).
+Voice is part of the GPUI desktop build; no separate program or voice setup step is required. The pinned English Phonon model is downloaded on first use. See [VOICE.md](VOICE.md) for model cache and behavior.
 
 ## Validation
 
 ```sh
 cargo fmt --manifest-path apps/zcode-gpui/Cargo.toml --check
 cargo clippy --manifest-path apps/zcode-gpui/Cargo.toml --all-targets -- -D warnings
-cargo test --manifest-path apps/zcode-gpui/Cargo.toml
+cargo test --locked --manifest-path apps/zcode-gpui/Cargo.toml
 bun apps/zcode-gpui/scripts/backend_smoke.ts
-cargo test --manifest-path apps/zcode-voice/Cargo.toml   # needs the voice build environment above
-# Browser command layer and extension (vitest needs Node, not the Bun runtime):
-node node_modules/vitest/vitest.mjs run packages/browser-commands apps/zcode-browser-extension
+bun apps/zcode-gpui/scripts/services_host_smoke.ts
+bun apps/zcode-gpui/scripts/subagents_runtime_smoke.ts
+bun --bun vitest run --config apps/zcode-gpui/scripts/vitest.browser.config.ts
 ```
 
 The backend smoke needs built CLI dependencies. It creates isolated temporary roots and a loopback mock API-key provider, checks CLI-owned draft/session slash catalogs, disabled custom filtering and actual `/init` prompt expansion, chunked image upload/idempotence/abort and artifact resolution into a vision-capable model request, one-shot idle startNow admission, deterministic busy queue admission (including frozen plan/mode intent) and held-queue missing/stale refusal plus Keep/Clear results, strict runtime-preference requests in both scopes with Memory enabled, actual assistant frames in both delivery modes, a new completed recovery snapshot, source lifecycle and plugin Describe, scoped typed config persistence, secret omission/preservation/explicit clear, both reset semantics, saved-run completion/history, published markdown-artifact metadata/content, cross-parent content-read refusal and unknown-run empty results, metadata replacement, Move/refusal and Delete of its own disposable fixtures, then cleans up. It does not use real credentials or production session data. It is a CLI/protocol smoke, **not a full GPUI-executable-to-rendered-transcript test**.
@@ -172,9 +168,9 @@ GPUI test windows exercise Settings keyboard/QuickPick entry, measured-bound poi
 - `model_request_failed`: Add or enable an API-key provider in Settings › Model settings and select one of its models ([PROVIDER_SETTINGS.md](PROVIDER_SETTINGS.md)).
 - Preference refusal while Electron is running: Change settings there, or close it before using GPUI's preference writer.
 - The browser tool lists no browsers: check Settings › Browser Use. The bridge must be listening (only one GPUI instance owns it; scratch instances never start it), the host must be registered for this copy, and the extension must be loaded and enabled. It reconnects within a minute, or right away after you reload it.
-- Settings › Voice says "Voice engine not found": build `apps/zcode-voice` (see Voice setup) or put `zcode-voice.exe` next to GPUI. An eSpeak error means `espeak-ng-data` is missing next to it. The agent only gets the `Speak` tool in sessions started or resumed after turning voice on.
+- Voice download or model-load error: check network access on first use and available disk space in the application voice-model cache; retry in Settings › Voice. The agent only gets the `Speak` tool in sessions started or resumed after turning voice on.
 - `ZCODE_GPUI_LOG_STDOUT=1`: Emits frontend diagnostic logs to stderr. Diagnostics must remain redacted.
 
 ## License
 
-zcode-gpui is Apache-2.0, like the rest of this repository; see [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for its dependencies. The optional voice program `apps/zcode-voice` is a separate GPL-3.0-or-later executable because it statically links eSpeak NG; GPUI only starts it and talks to it over stdin/stdout.
+See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for notices covering the GPUI dependencies and the English Phonon model assets.

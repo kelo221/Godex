@@ -13,7 +13,7 @@ gpui; the `gpui` **crate** is Apache-2.0, unlike the GPL-3.0 Zed app sources.
 
 | Crate | Version | License | Upstream |
 | --- | --- | --- | --- |
-| gpui / gpui_platform | git rev `1a28cff` (zed, 2026-09-27) | Apache-2.0 | https://github.com/zed-industries/zed |
+| gpui / gpui_platform | v0.3.0 (git rev `531fd5df`) | Apache-2.0 | https://github.com/zed-industries/gpui |
 | ely-gpui-component | rev `2f8b2f6`, vendored in `vendor/ely-gpui-component` | MIT OR Apache-2.0 | https://github.com/ZacharyZhang-NY/Ely-GPUI-Components (no longer reachable) |
 | syntect | 5.3.0 | MIT | https://github.com/trishume/syntect |
 | pulldown-cmark | 0.13.4 | MIT | https://github.com/pulldown-cmark/pulldown-cmark |
@@ -77,14 +77,17 @@ Corporation). Its NOTICE and LICENSE texts are written into
 `zcode-browser-host` follow the general design of OpenAI's Codex browser
 extension and native host; that code is proprietary and none of it is copied.
 
-## Voice sidecar (zcode-voice, GPL-3.0-or-later)
+## In-process voice and model assets
 
-Agent voice (`VOICE.md`) runs in the separate program `zcode-voice`, built from
-`apps/zcode-voice`. It statically links eSpeak NG (GPL-3.0-or-later) and
-uses kokoro-tiny, ONNX Runtime and DirectML. zcode-gpui does not link it; it
-only starts the process and exchanges newline-delimited JSON over stdin/stdout.
-Its license and dependency list ship as `zcode-voice-NOTICE.md`
-(`apps/zcode-voice/NOTICE.md`).
+GPUI voice (`VOICE.md`) runs in-process using `ptts` 0.8.5 (`hf` feature only),
+`xn` 0.2.15 and `rodio` 0.23. The crates identify their licenses as MIT OR
+Apache-2.0 (`ptts`, `rodio`) and MIT/Apache-2.0 (`xn`); refer to their package
+license files for full terms. Playback uses the compatible `cpal` 0.18 line.
+
+The Phonon 31M English weights, tokenizer and default voice are covered by
+Apache-2.0 as stated in the pinned [model card](https://huggingface.co/gradium/phonon-31m-en/blob/92741c5b07d085ff840e26fea8ce43110b87852f/README.md).
+The model is downloaded at runtime and cached locally. This notice records these
+voice components only; it is not a license statement for the repository as a whole.
 
 ## Code search backend (fff, MIT)
 

@@ -2,7 +2,7 @@
 
 The agent's browser tool (`interaction/browserList` / `interaction/browserExecute`
 reverse RPCs) drives tabs in the user's own Chromium browser (Helium, Google
-Chrome) through the ZCode browser extension. Electron's in-app browser is not
+Chrome) through the Godex Browser Use extension. Electron's in-app browser is not
 ported. The extension runs the same command layer instead, through
 `chrome.debugger`.
 
@@ -14,7 +14,7 @@ shape). Their code is proprietary and none of it is copied.
 - **No browser connected:** the reply to `browserList` is exactly the old one
   (`{browsers: []}`), and `browserExecute` still fails fast.
 - **Agent tabs:** opened as background tabs in the last focused window, inside
-  a blue "ZCode" tab group. The agent never takes the user's foreground tab.
+  a blue "Godex" tab group. The agent never takes the user's foreground tab.
 - **User tabs:** the agent can list and claim them (`listUserTabs`,
   `claimTab`). Handoff and finalize ungroup the tab and give it back. Incognito
   tabs and non-http(s) tabs are never listed.
@@ -42,7 +42,7 @@ Agent CLI ──stdio──► GPUI AppState.browser (BrowserBridge)
               zcode-browser-host(.exe)   started by the browser, keeps no state
                       │ native messaging: 4-byte length + JSON on stdio
                       ▼
-              ZCode extension (MV3 service worker)
+              Godex extension (MV3 service worker)
                       │ chrome.debugger / chrome.tabs / chrome.tabGroups
                       ▼
                    Browser tabs

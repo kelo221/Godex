@@ -24,6 +24,8 @@ mod draft_model_tests;
 pub(crate) mod error_banner;
 #[cfg(test)]
 mod files_image_controls_tests;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod godex_usage;
 pub(crate) mod header;
 #[cfg(test)]
 mod held_queue_controls_tests;
@@ -35,6 +37,10 @@ pub(crate) mod maintenance;
 mod mcp_authorization_controls_tests;
 mod mcp_authorization_view;
 pub(crate) mod mcp_pane;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod memory_actions;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod memory_view;
 pub(crate) mod mobile_agents;
 pub(crate) mod mobile_shell;
 pub(crate) mod navigation;
@@ -96,11 +102,14 @@ mod settings_code_search;
 #[cfg(test)]
 mod settings_code_search_tests;
 mod settings_codemode;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+pub(crate) mod settings_godex;
 #[cfg(test)]
 mod settings_language_tests;
 mod settings_lsp_diagnostics;
 #[cfg(test)]
 mod settings_lsp_diagnostics_tests;
+mod settings_memory;
 #[cfg(test)]
 mod settings_memory_tests;
 mod settings_models;
@@ -165,6 +174,8 @@ mod subagents_settings;
 mod subagents_setup;
 #[cfg(test)]
 mod submission_tests;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod task_view;
 #[cfg(test)]
 mod terminal_selection_controls_tests;
 #[cfg(test)]

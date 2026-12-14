@@ -18,6 +18,8 @@ pub(crate) mod draft_model;
 pub(crate) mod editing;
 pub(crate) mod file_index;
 mod fuzzy;
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+mod godex_add;
 pub(crate) mod held_queue;
 pub(crate) mod history;
 pub(crate) mod ime;

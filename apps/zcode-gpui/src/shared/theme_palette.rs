@@ -1,13 +1,38 @@
-//! GCode color tokens. Field names follow Desktop's CSS variables (`--color-<name>`,
+//! Godex color tokens. Field names follow Desktop's CSS variables (`--color-<name>`,
 //! `packages/ui/src/styles.css`); translucent values keep their alpha so they layer
-//! over whatever surface they sit on. Values are the Dracula palette (BRANDING.md).
+//! over whatever surface they sit on. Values are the Nosferatu palette (BRANDING.md).
 
 use gpui::{Hsla, Rgba, rgb, rgba};
 
-/// Dracula's 16-colour terminal palette (black … white, then the bright row).
-pub const DRACULA_ANSI: [u32; 16] = [
-    0x21222c, 0xff5555, 0x50fa7b, 0xf1fa8c, 0xbd93f9, 0xff79c6, 0x8be9fd, 0xf8f8f2, 0x6272a4,
-    0xff6e6e, 0x69ff94, 0xffffa5, 0xd6acff, 0xff92df, 0xa4ffff, 0xffffff,
+const BONE: u32 = 0xd2d0cb;
+const DUST: u32 = 0x9fa5ad;
+const DRIED_BLOOD: u32 = 0xfd7b6a;
+const CANDLE_FLAME: u32 = 0xc8a273;
+const LANTERN: u32 = 0xf1c760;
+const MOSS: u32 = 0xcfdac3;
+const MOONLIGHT: u32 = 0x8fa8b4;
+const PLAGUE: u32 = 0xb2a5bb;
+const DRIED_ROSE: u32 = 0xec933f;
+pub(crate) const SELECTION: u32 = 0x353a3e;
+
+/// ANSI slots 0–7 followed by their bright counterparts.
+pub const NOSFERATU_ANSI: [u32; 16] = [
+    0x121517,
+    DRIED_BLOOD,
+    MOSS,
+    LANTERN,
+    PLAGUE,
+    DRIED_ROSE,
+    MOONLIGHT,
+    BONE,
+    DUST,
+    0xfd998c,
+    0xdbe3d2,
+    0xf5d586,
+    0xc5bbcc,
+    0xf1ae6f,
+    0xabbec7,
+    0xffffff,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -53,44 +78,46 @@ pub struct ThemePalette {
 }
 
 impl ThemePalette {
-    /// GCode's only palette: Dracula (https://draculatheme.com/contribute).
-    /// Background, Current Line, Foreground, Comment and the seven accents are the
-    /// spec values; the darker sidebar/frame shades are Dracula's own UI variants.
-    pub fn dracula() -> Self {
+    pub fn nosferatu() -> Self {
+        let surface = rgba((BONE << 8) | 0x0d);
+        let sidebar = rgb(NOSFERATU_ANSI[0]);
+        let card = rgb(0x262a2d);
+        let background = rgb(0x171a1c);
+        let selection = rgb(SELECTION);
         Self {
-            background: rgba(0x282a36ff),
-            sidebar: rgba(0x21222cff),
-            window_frame: rgba(0x191a21ff),
-            panel: rgba(0x21222cff),
-            card: rgba(0x343746ff),
-            surface: rgba(0xf8f8f20d),
-            surface_hover: rgba(0xf8f8f21a),
-            hover: rgba(0xf8f8f20d),
-            selected: rgba(0x44475aff),
-            border: rgba(0x44475aff),
-            border_hover: rgba(0x6272a4ff),
-            input: rgba(0x21222cff),
-            menu: rgba(0x343746ff),
-            menu_hover: rgba(0x44475aff),
-            tag: rgba(0x44475aff),
-            foreground: rgba(0xf8f8f2ff),
-            subtle: rgba(0xf8f8f299),
-            subtlest: rgba(0x6272a4ff),
-            inverse: rgba(0x282a36ff),
-            brand: rgba(0xbd93f9ff),
-            accent: rgba(0x44475aff),
-            info: rgba(0x8be9fdff),
-            destructive: rgba(0xff5555ff),
-            success: rgba(0x50fa7bff),
-            warning: rgba(0xffb86cff),
-            link: rgba(0x8be9fdff),
-            reasoning: rgba(0xbd93f9ff),
-            tool: rgba(0xf1fa8cff),
-            user: rgba(0xff79c6ff),
-            diff_add_bg: rgba(0x50fa7b26),
-            diff_del_bg: rgba(0xff555526),
-            diff_hunk_bg: rgba(0xbd93f91f),
-            selection: rgba(0x44475aff),
+            background,
+            sidebar,
+            window_frame: sidebar,
+            panel: background,
+            card,
+            surface,
+            surface_hover: rgba((BONE << 8) | 0x1a),
+            hover: surface,
+            selected: selection,
+            border: rgb(0x25282a),
+            border_hover: rgb(DUST),
+            input: card,
+            menu: card,
+            menu_hover: selection,
+            tag: selection,
+            foreground: rgb(BONE),
+            subtle: rgb(DUST),
+            subtlest: rgb(DUST),
+            inverse: background,
+            brand: rgb(CANDLE_FLAME),
+            accent: selection,
+            info: rgb(MOONLIGHT),
+            destructive: rgb(DRIED_BLOOD),
+            success: rgb(MOSS),
+            warning: rgb(DRIED_ROSE),
+            link: rgb(MOONLIGHT),
+            reasoning: rgb(PLAGUE),
+            tool: rgb(LANTERN),
+            user: rgb(DRIED_ROSE),
+            diff_add_bg: rgba((MOSS << 8) | 0x26),
+            diff_del_bg: rgba((DRIED_BLOOD << 8) | 0x26),
+            diff_hunk_bg: rgba((PLAGUE << 8) | 0x1f),
+            selection,
         }
     }
 
@@ -128,25 +155,32 @@ impl ThemePalette {
         out.tooltip_bg = h(self.menu);
         out.tooltip_fg = h(self.foreground);
         let hex = |c: u32| -> Hsla { rgb(c).into() };
-        out.ansi = DRACULA_ANSI.map(hex);
+        out.ansi = NOSFERATU_ANSI.map(hex);
         out.chart = [
-            0xbd93f9, 0x8be9fd, 0x50fa7b, 0xffb86c, 0xff79c6, 0xf1fa8c, 0xff5555, 0x6272a4,
+            PLAGUE,
+            MOONLIGHT,
+            MOSS,
+            CANDLE_FLAME,
+            DRIED_ROSE,
+            LANTERN,
+            DRIED_BLOOD,
+            DUST,
         ]
         .map(hex);
         out.syntax = ely_gpui_component::theme::Syntax {
-            keyword: hex(0xff79c6),
-            string: hex(0xf1fa8c),
-            number: hex(0xbd93f9),
-            comment: hex(0x6272a4),
-            function: hex(0x50fa7b),
-            type_name: hex(0x8be9fd),
-            constant: hex(0xbd93f9),
-            property: hex(0xffb86c),
-            tag: hex(0xff79c6),
-            attribute: hex(0x50fa7b),
-            operator: hex(0xff79c6),
-            punctuation: hex(0xf8f8f2),
-            variable: hex(0xf8f8f2),
+            keyword: hex(DRIED_ROSE),
+            string: hex(LANTERN),
+            number: hex(PLAGUE),
+            comment: hex(DUST),
+            function: hex(MOSS),
+            type_name: hex(MOONLIGHT),
+            constant: hex(PLAGUE),
+            property: hex(CANDLE_FLAME),
+            tag: hex(DRIED_ROSE),
+            attribute: hex(MOSS),
+            operator: hex(DRIED_ROSE),
+            punctuation: hex(BONE),
+            variable: hex(BONE),
         };
         out
     }
@@ -157,19 +191,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn dracula_tokens_match_the_spec() {
-        let p = ThemePalette::dracula();
-        assert_eq!(p.background, rgba(0x282a36ff));
-        assert_eq!(p.selection, rgba(0x44475aff));
-        assert_eq!(p.foreground, rgba(0xf8f8f2ff));
-        assert_eq!(p.subtlest, rgba(0x6272a4ff));
-        assert_eq!(p.brand, rgba(0xbd93f9ff));
-        assert_eq!(p.destructive, rgba(0xff5555ff));
+    fn nosferatu_matches_reference_and_keeps_text_readable() {
+        let p = crate::shared::theme::active_theme();
+        assert_eq!(p.background, rgb(0x171a1c));
+        assert_eq!(p.panel, p.background);
+        assert_ne!(p.panel, p.sidebar);
+        assert_eq!(p.border, rgb(0x25282a));
+        let luminance = |c: Rgba| {
+            let linear = |v: f32| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b)
+        };
+        for (color, expected) in [
+            (p.foreground, 0xd2d0cb),
+            (p.subtle, 0x9fa5ad),
+            (p.destructive, 0xfd7b6a),
+            (p.brand, 0xc8a273),
+            (p.tool, 0xf1c760),
+            (p.success, 0xcfdac3),
+            (p.link, 0x8fa8b4),
+            (p.reasoning, 0xb2a5bb),
+            (p.warning, 0xec933f),
+        ] {
+            assert_eq!(color, rgb(expected));
+            for bg in [p.background, p.card] {
+                let contrast = (luminance(color) + 0.05) / (luminance(bg) + 0.05);
+                assert!(
+                    contrast >= 4.5,
+                    "{color:?} on {bg:?} has contrast {contrast}"
+                );
+            }
+        }
     }
 
     #[test]
     fn ely_primary_uses_brand_fill_with_inverse_text() {
-        let p = ThemePalette::dracula();
+        let p = ThemePalette::nosferatu();
         let ely = p.ely_palette();
         assert_eq!(ely.accent, Hsla::from(p.brand));
         assert_eq!(ely.on_accent, Hsla::from(p.inverse));

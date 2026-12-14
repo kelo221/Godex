@@ -57,7 +57,7 @@ pub(crate) fn ink(
     points: &[Point<Pixels>],
     origin: Point<Pixels>,
     width: Pixels,
-) -> Option<Path<Pixels>> {
+) -> Option<Path> {
     let [first, .., last] = points else {
         return None;
     };

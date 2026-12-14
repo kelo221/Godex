@@ -17,11 +17,17 @@ async function rootProjects(): Promise<string[]> {
   const pkg = JSON.parse(await readFile(join(root, "package.json"), "utf8")) as {
     scripts: Record<string, string>;
   };
-  const [command, ...rest] = pkg.scripts.typecheck.trim().split(/\s+/);
-  if (command !== "tsc" || rest[0] !== "-b") {
+  const [runtime, flag, command, build, ...projects] = pkg.scripts.typecheck.trim().split(/\s+/);
+  if (
+    runtime !== "bun" ||
+    flag !== "--bun" ||
+    command !== "tsc" ||
+    build !== "-b" ||
+    !projects.length
+  ) {
     throw new Error(`unexpected root typecheck script: ${pkg.scripts.typecheck}`);
   }
-  return rest.slice(1);
+  return projects;
 }
 
 const projects = process.argv.length > 2 ? process.argv.slice(2) : await rootProjects();

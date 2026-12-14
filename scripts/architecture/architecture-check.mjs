@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+#!/usr/bin/env bun
 import {
   addedFilesFromGit,
   checkArchitecture,
@@ -26,7 +26,7 @@ function options(name) {
 
 if (command === "context") {
   const moduleId = args[1];
-  if (!moduleId) throw new Error("用法: pnpm architecture:context <module-id>");
+  if (!moduleId) throw new Error("用法: bun run architecture:context <module-id>");
   console.log(await generateContext({ cwd, moduleId }));
   process.exit(0);
 }
@@ -36,7 +36,7 @@ if (command === "adopt") {
   const roots = options("--root");
   if (!id || roots.length === 0) {
     throw new Error(
-      "用法: pnpm architecture:adopt <module-id> --root <dir> [--root <dir2>] [--layer domain|app|adapters|ui] [--owner <group>] [--requires a,b]",
+      "用法: bun scripts/architecture/architecture-check.mjs adopt <module-id> --root <dir> [--root <dir2>] [--layer domain|app|adapters|ui] [--owner <group>] [--requires a,b]",
     );
   }
   const summary = await adoptModule({
@@ -56,7 +56,7 @@ if (command === "adopt") {
       `roots: ${summary.roots.join(", ")}`,
       `requires: ${summary.requires.join(", ") || "none"}`,
       `created: ${summary.created.join(", ") || "none"}`,
-      "next: 填写 contract.ts 与 CONTRACT.md，运行 pnpm architecture:check -- --changed",
+      "next: 填写 contract.ts 与 CONTRACT.md，运行 bun run architecture:check --changed",
     ].join("\n"),
   );
   process.exit(0);

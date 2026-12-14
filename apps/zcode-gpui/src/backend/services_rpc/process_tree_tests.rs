@@ -1,9 +1,7 @@
-//! Real synthetic descendants use this test executable, never a Host/user root.
+//! Bun owns a live descendant. Early setup failures use an idle Bun process.
 use super::{ServiceValue, client::StartupTimeouts, fake_child, process, process_tree::*};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
-
-const FIXTURE: &str = "backend::services_rpc::process_tree_tests::owned_tree_fixture";
 
 struct Scratch(PathBuf);
 impl Scratch {
@@ -18,19 +16,8 @@ impl Drop for Scratch {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
-fn fixture_args() -> Vec<String> {
-    ["--ignored", "--exact", FIXTURE, "--nocapture", "--quiet"]
-        .map(String::from)
-        .to_vec()
-}
-fn fixture_env(mode: &str, root: &Path) -> Vec<(String, String)> {
-    let mut env = vec![
-        ("ZCODE_TREE_FIXTURE".into(), mode.into()),
-        (
-            "ZCODE_TREE_SCRATCH".into(),
-            root.to_string_lossy().into_owned(),
-        ),
-    ];
+fn fixture_env() -> Vec<(String, String)> {
+    let mut env = Vec::new();
     if let Ok(value) = std::env::var("SystemRoot") {
         env.push(("SystemRoot".into(), value));
     }
@@ -40,26 +27,6 @@ fn timeouts() -> StartupTimeouts {
     StartupTimeouts {
         hello: Duration::from_secs(3),
         initialize: Duration::from_secs(3),
-    }
-}
-
-#[test]
-#[ignore = "child process fixture; run only via --exact and explicit synthetic env"]
-fn owned_tree_fixture() {
-    let Ok(mode) = std::env::var("ZCODE_TREE_FIXTURE") else {
-        return;
-    };
-    let root = PathBuf::from(std::env::var_os("ZCODE_TREE_SCRATCH").unwrap());
-    if mode == "leaf" {
-        std::fs::write(root.join("leaf-heartbeat"), b"alive").unwrap();
-        std::fs::write(root.join("leaf-ready"), b"ready").unwrap();
-        loop {
-            std::fs::write(root.join("leaf-heartbeat"), b"alive").unwrap();
-            std::thread::sleep(Duration::from_millis(15));
-        }
-    }
-    loop {
-        std::thread::park();
     }
 }
 
@@ -89,12 +56,12 @@ fn root_exit_drains_success_and_verifies_real_descendant_cleanup() {
 
 #[test]
 fn hello_initialize_failures_retain_real_tree_observer_and_signal_promptly() {
-    for mode in [
-        "bad_hello",
-        "bad_initialize",
-        "truncated",
-        "silent",
-        "no_initialize",
+    for (mode, expected) in [
+        ("bad_hello", "invalid hello fields"),
+        ("bad_initialize", "invalid Initialize"),
+        ("truncated", "truncated frame header"),
+        ("silent", "hello startup failed or timed out"),
+        ("no_initialize", "Initialize startup failed or timed out"),
     ] {
         let scratch = Scratch::new();
         let start = Instant::now();
@@ -102,10 +69,16 @@ fn hello_initialize_failures_retain_real_tree_observer_and_signal_promptly() {
             Ok(_) => panic!("accepted {mode}"),
             Err(error) => error,
         };
+        let elapsed = start.elapsed();
+        assert!(
+            error.message.ends_with(expected),
+            "{mode} after {elapsed:?}: {}",
+            error.message
+        );
         if mode.starts_with("bad_") || mode == "truncated" {
             assert!(
-                start.elapsed() < Duration::from_secs(2),
-                "reader error waited for watchdog"
+                elapsed < Duration::from_secs(2),
+                "{mode} reader error waited {elapsed:?} for watchdog"
             );
         }
         error
@@ -120,7 +93,7 @@ fn hello_initialize_failures_retain_real_tree_observer_and_signal_promptly() {
 #[test]
 fn every_early_pipe_and_thread_setup_failure_retains_exit_proof() {
     let scratch = Scratch::new();
-    let program = std::env::current_exe().unwrap();
+    let program = crate::backend::launcher::find_bun().expect("Services RPC tests require Bun");
     for stage in [
         "stdin",
         "stdout",
@@ -132,8 +105,8 @@ fn every_early_pipe_and_thread_setup_failure_retains_exit_proof() {
     ] {
         let result = process::spawn_failing_setup(
             &program,
-            &fixture_args(),
-            &fixture_env("before-hello", &scratch.0),
+            &["--eval".into(), "setInterval(() => {}, 1000)".into()],
+            &fixture_env(),
             &scratch.0,
             timeouts(),
             stage,

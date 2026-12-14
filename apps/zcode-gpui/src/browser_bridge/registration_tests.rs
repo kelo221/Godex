@@ -47,6 +47,7 @@ fn manifest_names_the_host_and_only_our_extension() {
     )))
     .unwrap();
     assert_eq!(value["name"], "dev.zcode.gpui.browser");
+    assert_eq!(value["description"], "Godex browser bridge");
     assert_eq!(value["type"], "stdio");
     assert_eq!(value["path"], r"C:\Apps\ZCode\zcode-browser-host.exe");
     assert_eq!(

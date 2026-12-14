@@ -7,7 +7,7 @@ use crate::shared::i18n::{LocalePreference, t};
 use crate::shared::preferences::{PreferenceChange, PreferenceOwner, Preferences};
 use crate::shared::theme::{active_theme, font_size_base};
 use ely_gpui_component::buttons::Button;
-use ely_gpui_component::forms::{Choice, Select, Slider, Switch};
+use ely_gpui_component::forms::{Choice, Select, Slider};
 use ely_gpui_component::primitives::IconName;
 use gpui::{AnyElement, Context, FocusHandle, IntoElement, Window, div, prelude::*, px};
 
@@ -76,6 +76,10 @@ impl SettingsSection {
 }
 
 pub(crate) struct SettingsView {
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    pub(super) godex: super::settings_godex::Preview,
+    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+    pub(super) parity: super::memory_actions::Parity,
     pub open: bool,
     pub section: SettingsSection,
     pub query: String,
@@ -91,6 +95,10 @@ pub(crate) struct SettingsView {
 impl SettingsView {
     pub(crate) fn new(focus: FocusHandle) -> Self {
         Self {
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            godex: Default::default(),
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            parity: Default::default(),
             open: false,
             section: Default::default(),
             focus,
@@ -125,6 +133,13 @@ impl RootView {
     }
 
     pub(crate) fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        if matches!(
+            self.settings.godex,
+            super::settings_godex::Preview::Pending { .. }
+        ) {
+            self.settings.godex = Default::default();
+        }
         self.settings.open = false;
         self.subagents.form = None;
         self.state.update(cx, |s, cx| s.close_profiles(cx));
@@ -194,7 +209,7 @@ impl RootView {
                     selector,
                     vec!["settings-locale".into()],
                 );
-                div()
+                let general = div()
                     .flex()
                     .flex_col()
                     .gap_4()
@@ -203,13 +218,17 @@ impl RootView {
                         None,
                         selector,
                         ControlWidth::Default,
-                    )]))
+                    )]));
+                #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                let general =
+                    general.when(self.desktop_tools(cx), |el| el.child(self.godex_card(cx)));
+                general
                     .child(
                         div()
                             .text_color(theme.subtle)
                             .child(crate::shared::i18n::label(
-                                "Other settings remain available in GCode desktop.",
-                                "其他设置仍可在 GCode 桌面端中使用。",
+                                "Other settings remain available in Godex desktop.",
+                                "其他设置仍可在 Godex 桌面端中使用。",
                             )),
                     )
                     .into_any_element()
@@ -233,31 +252,7 @@ impl RootView {
                 .into_any_element()
             }
             SettingsSection::Memory => {
-                let switch = div().child(
-                    Switch::new(
-                        "settings-memory-enabled",
-                        settings.memory_enabled.unwrap_or(false),
-                    )
-                    .disabled(blocked)
-                    .on_change(|enabled, _, cx| {
-                        Preferences::enqueue(PreferenceChange::MemoryEnabled(enabled), cx)
-                    }),
-                );
-                #[cfg(test)]
-                let switch = crate::app::test_support::track_children(
-                    switch,
-                    vec!["settings-memory-enabled".into()],
-                );
-                settings_card([settings_row(
-                    crate::shared::i18n::label("Enable Memory", "启用记忆"),
-                    Some(crate::shared::i18n::label(
-                        "Allows configured CLI memory for newly materialized or resumed sessions. This does not reconfigure an active runtime; CLI memory policy still applies.",
-                        "允许新建或恢复的会话使用已配置的 CLI 记忆。不会重新配置运行中的会话；仍受 CLI 记忆策略控制。",
-                    ).into()),
-                    switch,
-                    ControlWidth::Default,
-                )])
-                .into_any_element()
+                self.memory_settings(settings.memory_enabled.unwrap_or(false), blocked, cx)
             }
             SettingsSection::Shortcuts => {
                 self.render_shortcut_settings(&settings, blocked, window, cx)

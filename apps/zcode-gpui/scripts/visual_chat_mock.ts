@@ -47,6 +47,7 @@ serve({
 Next, I can add request logging or a health-check route.`;
 
 let served = 0;
+let requestedRead = false;
 let answered = false;
 let toolNames: string[] = [];
 const publish = (extra: Record<string, unknown> = {}) =>
@@ -64,11 +65,13 @@ function split(text: string, size = 24): string[] {
 
 function script(body: Body): object[] {
   const messages = body.messages ?? [];
-  const afterTool = messages.at(-1)?.role === "tool";
+  // 工具结果后可能追加上下文，不能只检查最后一条消息。每次启动只演示一次读取，防止重复调用。
+  const afterTool = messages.some((message) => message.role === "tool");
   const names = (body.tools ?? []).map((tool) => tool.function?.name ?? "");
   if (names.length) toolNames = names;
   const tool = workspace && names.includes("Read") ? "Read" : undefined;
-  if (!afterTool && tool) {
+  if (!requestedRead && !afterTool && tool) {
+    requestedRead = true;
     return [
       ...split(REASONING).map((text) => chunk({ role: "assistant", reasoning_content: text })),
       chunk({

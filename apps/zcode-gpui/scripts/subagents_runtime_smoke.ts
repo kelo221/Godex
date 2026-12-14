@@ -1,8 +1,7 @@
 /**
- * Standalone scratch-only acceptance; run with Bun and an existing
- * ZCODE_GPUI_SERVICES_RUNTIME (ZCode.exe with ELECTRON_RUN_AS_NODE=1).
+ * Standalone scratch-only acceptance. Run both Host and CLI from source with Bun.
  * Host owns profile writes. One CLI app-server owns both runtime snapshots.
- * Evidence is the model-facing Agent name/description schema, not child execution.
+ * Evidence covers the Agent tool and its model-facing profile listing.
  * Order: Host v1 -> held A -> Host v2 -> B -> correlated next user turn on A.
  */
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -45,7 +44,7 @@ let stage = "runtime preflight",
 let mock: Awaited<ReturnType<typeof backendMock>> | undefined;
 let hostConnection: Awaited<ReturnType<typeof connectHost>> | undefined;
 const checks: Record<string, boolean> = {};
-function agentDescription(body: unknown): string | undefined {
+function agentListing(body: unknown): string | undefined {
   const tools = record(body)?.tools;
   if (!Array.isArray(tools)) return undefined;
   const agents = tools
@@ -55,7 +54,24 @@ function agentDescription(body: unknown): string | undefined {
   assert(agents.length === 1, "Expected one model-facing Agent tool");
   const description = agents[0]?.description;
   assert(typeof description === "string", "Missing Agent tool description");
-  return description;
+  // CLI 已将动态 profile 从固定工具描述移到会话提醒。仍要求同一请求提供 Agent 工具，
+  // 并检查所有列表增量，否则可能把旧会话后来泄漏的新版本误判为通过。
+  const messages = record(body)?.messages;
+  assert(Array.isArray(messages), "Missing model-facing messages");
+  return messages
+    .flatMap((message) => {
+      const content = record(message)?.content;
+      if (typeof content === "string") return [content];
+      if (!Array.isArray(content)) return [];
+      return content.map((part) => record(part)?.text);
+    })
+    .filter(
+      (text) =>
+        typeof text === "string" &&
+        (text.includes("Available agent types for the Agent tool:") ||
+          text.includes("New agent types are now available for the Agent tool:")),
+    )
+    .join("\n");
 }
 function hasUserMarker(body: unknown, marker: string) {
   const messages = record(body)?.messages;
@@ -74,11 +90,14 @@ function hasUserMarker(body: unknown, marker: string) {
     })
   );
 }
-function verifySchema(body: unknown, expected: string, forbidden: string) {
-  const description = agentDescription(body);
-  assert(description, "Missing model-facing Agent tool");
-  assert(description.includes(`- scratch-profile: ${expected}`), "Expected profile schema absent");
-  assert(!description.includes(forbidden), "Unexpected profile revision leaked into schema");
+function verifyListing(body: unknown, expected: string, forbidden: string) {
+  const listing = agentListing(body);
+  assert(listing, "Missing model-facing Agent listing");
+  assert(
+    listing.includes(`- scratch-profile: ${expected}`),
+    "Expected profile absent from listing",
+  );
+  assert(!listing.includes(forbidden), "Unexpected profile revision leaked into listing");
 }
 const deadline = setTimeout(() => {
   fail("Standalone acceptance deadline");
@@ -86,8 +105,6 @@ const deadline = setTimeout(() => {
 }, 90000);
 try {
   assert(process.versions.bun, "Run this standalone script with installed Bun");
-  const runtime = process.env.ZCODE_GPUI_SERVICES_RUNTIME;
-  assert(runtime, "Provide an installed Services runtime; no installation is performed");
   scratch = await mkdtemp(join(tmpdir(), "gpui-subagents-runtime-"));
   const home = join(scratch, "home"),
     data = join(scratch, "data");
@@ -133,9 +150,9 @@ try {
   });
   stage = "Services Host handshake";
   const host = launch(
-    runtime,
-    ["--no-warnings", join(repo, "packages/server/dist/remote/zcode-server.cjs")],
-    { ...env, ELECTRON_RUN_AS_NODE: "1" },
+    process.execPath,
+    [join(import.meta.dirname, "services_host.ts")],
+    env,
     workspace,
   );
   hostConnection = await connectHost(host);
@@ -228,8 +245,8 @@ try {
   assert(mock.requests() === 1, "Unexpected model request before Host update");
   const aRequest = mock
     .requestBodies()
-    .find((body) => hasUserMarker(body, turnMarkers.aFirst) && agentDescription(body));
-  verifySchema(aRequest, v1, v2);
+    .find((body) => hasUserMarker(body, turnMarkers.aFirst) && agentListing(body) !== undefined);
+  verifyListing(aRequest, v1, v2);
   await waitFor(() => phases.get(a.subscriptionId) === "running", "A running public phase");
   checks.aHeldActiveSawV1 = true;
   stage = "Host updates v2 while A stays active";
@@ -271,9 +288,9 @@ try {
   const bRequests = () =>
     mock!
       .requestBodies()
-      .filter((body) => hasUserMarker(body, turnMarkers.b) && agentDescription(body));
+      .filter((body) => hasUserMarker(body, turnMarkers.b) && agentListing(body) !== undefined);
   await waitFor(() => bRequests().length > 0, "Correlated B model request");
-  for (const body of bRequests()) verifySchema(body, v2, v1);
+  for (const body of bRequests()) verifyListing(body, v2, v1);
   await waitFor(() => phases.get(b.subscriptionId) === "completedSuccess", "B public completion");
   assert(phases.get(a.subscriptionId) === "running", "A did not stay running while B completed");
   checks.sameServerBSawV2 = true;
@@ -285,11 +302,11 @@ try {
   await bounded(nextHold.arrived, "Next public request hold");
   nextHold.release();
   // 后续轮次与后台请求可能交错；仅用合成 user 标记关联，不能把请求序号或完成事件当成轮次。
-  const nextSchemas = () =>
+  const nextRequests = () =>
     mock!
       .requestBodies()
-      .filter((body) => hasUserMarker(body, turnMarkers.aNext) && agentDescription(body));
-  await waitFor(() => nextSchemas().length > 0, "Correlated A next Agent schema");
+      .filter((body) => hasUserMarker(body, turnMarkers.aNext) && agentListing(body) !== undefined);
+  await waitFor(() => nextRequests().length > 0, "Correlated A next Agent listing");
   assert(
     preferences.has("runtime-materialization") && preferences.has("user-execution"),
     "Runtime preference handshake missing",
@@ -297,15 +314,8 @@ try {
   checks.runtimePreferenceScopesObserved = true;
   assert(children.length === 2 && alive(cli) && alive(host), "Owned server lifecycle changed");
   checks.oneHostOneCliServer = true;
-  const observed = nextSchemas();
-  checks.aNextTurnAdvertisedV2 = observed.some((body) =>
-    agentDescription(body)?.includes(`- scratch-profile: ${v2}`),
-  );
-  checks.aNextTurnSchemaImmutable = observed.every((body) => {
-    const d = agentDescription(body)!;
-    return d.includes(`- scratch-profile: ${v1}`) && !d.includes(v2);
-  });
-  assert(checks.aNextTurnSchemaImmutable, "A next-turn Agent schema did not retain v1");
+  for (const body of nextRequests()) verifyListing(body, v1, v2);
+  checks.aNextTurnListingRetainedV1 = true;
 } catch (error) {
   // Only harness-generated categories are published; raw RPC errors and requests are never printed.
   reason =
@@ -338,10 +348,10 @@ try {
     stage = "resource cleanup";
     process.exitCode = 1;
   }
-  const schemaEvidence = mock?.requestBodies().map((body) => {
-    const d = agentDescription(body);
+  const listingEvidence = mock?.requestBodies().map((body) => {
+    const d = agentListing(body);
     return {
-      agentTool: Boolean(d),
+      agentTool: d !== undefined,
       v1: Boolean(d?.includes(v1)),
       v2: Boolean(d?.includes(v2)),
       aNext: hasUserMarker(body, turnMarkers.aNext),
@@ -354,8 +364,8 @@ try {
       ...(process.exitCode ? { stage, reason } : {}),
       assertions: checks,
       mockRequests: mock?.requests() ?? 0,
-      schemaEvidence,
-      evidence: "Agent tool schema name/description only",
+      listingEvidence,
+      evidence: "Agent tool and advertised profile name/description only",
       limits: [
         "No Agent child execution or profile systemPrompt/model/reasoning effects asserted",
         "A next-turn completion not asserted",

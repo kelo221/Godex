@@ -166,7 +166,7 @@ impl RootView {
                     div()
                         .text_xs()
                         .text_color(rgb(MUTED))
-                        .child("Review workspace hooks in the GCode desktop app."),
+                        .child("Review workspace hooks in the Godex desktop app."),
                 );
             }
             // 修复原因：此前所有未知 kind（如上游新增的 pluginInstall）都落进
@@ -174,8 +174,8 @@ impl RootView {
             // 只有载荷自带拒绝/取消选项时才给按钮，不猜测应答形状。
             InteractionKind::Unsupported => {
                 body = body.child(div().text_xs().text_color(rgb(MUTED)).child(label(
-                    "This request isn't supported in GCode yet",
-                    "GCode 暂不支持此请求",
+                    "This request isn't supported in Godex yet",
+                    "Godex 暂不支持此请求",
                 )));
                 if let Some(o) = pi.dismiss_option() {
                     actions = actions.child(self.answer_btn(

@@ -13,8 +13,8 @@ android {
         // 35+ forces edge-to-edge (no setDecorFitsSystemWindows opt-out), which
         // would need the UI to pad for system bar and keyboard insets itself.
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }

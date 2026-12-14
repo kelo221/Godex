@@ -35,7 +35,8 @@ fn deep_files_are_indexed() {
     t.file("Assets/Scripts/Game/UI/Views/Deep/PlayerView.cs");
     assert!(
         t.rels()
-            .contains(&"Assets/Scripts/Game/UI/Views/Deep/PlayerView.cs".to_string())
+            .iter()
+            .any(|value| value == "Assets/Scripts/Game/UI/Views/Deep/PlayerView.cs")
     );
 }
 
@@ -47,7 +48,7 @@ fn unity_noise_and_meta_files_are_skipped() {
         .file("Assets/Player.cs")
         .file("Assets/Player.cs.meta");
     let rels = t.rels();
-    assert!(rels.contains(&"Assets/Player.cs".to_string()));
+    assert!(rels.iter().any(|value| value == "Assets/Player.cs"));
     assert!(
         rels.iter()
             .all(|r| !r.starts_with("Library") && !r.starts_with("Temp"))
@@ -62,7 +63,7 @@ fn gitignore_and_zcodeignore_are_honored() {
     fs::write(t.0.join(".gitignore"), "build/\n").unwrap();
     fs::write(t.0.join(".zcodeignore"), "secret/\n").unwrap();
     let rels = t.rels();
-    assert!(rels.contains(&"keep.rs".to_string()));
+    assert!(rels.iter().any(|value| value == "keep.rs"));
     assert!(
         rels.iter()
             .all(|r| !r.starts_with("build") && !r.starts_with("secret"))
@@ -73,7 +74,7 @@ fn gitignore_and_zcodeignore_are_honored() {
 fn folders_are_entries_with_a_trailing_slash() {
     let t = Tree::new("dirs");
     t.file("src/main.rs");
-    assert!(t.rels().contains(&"src/".to_string()));
+    assert!(t.rels().iter().any(|value| value == "src/"));
 }
 
 #[test]
@@ -104,7 +105,10 @@ fn scoring_matches_desktop_order() {
         .into_iter()
         .map(|h| h.name)
         .collect();
-    assert!(names.contains(&"PlayerManager.cs".to_string()), "{names:?}");
+    assert!(
+        names.iter().any(|value| value == "PlayerManager.cs"),
+        "{names:?}"
+    );
     let first = rank(&entries, "manager", 1);
     assert_eq!(first[0].name, "manager.rs", "prefix beats substring");
     assert!(rank(&entries, "qqq", 10).is_empty());

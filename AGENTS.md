@@ -7,7 +7,7 @@
 
 ## 命令与仓库结构
 
-开工前运行 `node scripts/check-workspace-freshness.mjs` 检查基线。Node 版本以 `mise.toml` 为准。
+开工前运行 `bun scripts/check-workspace-freshness.mjs` 检查基线。使用 Bun，版本以根 `package.json` 的 `packageManager` 为准。
 
 以下命令从仓库根目录执行：
 

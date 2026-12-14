@@ -1,5 +1,5 @@
 //! Draft (empty conversation) greeting from Desktop `ConversationDraftEmptyState`:
-//! the GCode mark over a time-of-day line, centred above the composer.
+//! the Godex mark over a time-of-day line, centred above the composer.
 
 use crate::shared::app_assets::GCODE_MARK_SVG;
 use crate::shared::theme::TEXT;
@@ -62,17 +62,32 @@ fn local_hour() -> u32 {
 
 /// Greeting block for a conversation column `column` px wide. Desktop shrinks
 /// the 30px line to fit; narrow columns step down to 24px.
-pub(crate) fn draft_greeting(column: f32, scale_factor: f32, cx: &App) -> AnyElement {
-    let mark = if column >= 520. { 64. } else { 48. };
+pub(crate) fn draft_greeting(
+    column: f32,
+    scale_factor: f32,
+    preview: bool,
+    cx: &App,
+) -> AnyElement {
+    let mark = if preview {
+        40.
+    } else if column >= 520. {
+        64.
+    } else {
+        48.
+    };
     div()
         .w_full()
-        .mb_10()
+        .map(|el| if preview { el.mb_6() } else { el.mb_10() })
         .flex()
         .flex_col()
         .items_center()
         .justify_center()
         .when_some(mark_image(mark, scale_factor, cx), |el, image| {
-            el.child(gpui::img(image).size(px(mark)).mb_5())
+            el.child(
+                gpui::img(image)
+                    .size(px(mark))
+                    .map(|img| if preview { img.mb_3() } else { img.mb_5() }),
+            )
         })
         .child(
             div()
@@ -80,7 +95,7 @@ pub(crate) fn draft_greeting(column: f32, scale_factor: f32, cx: &App) -> AnyEle
                 .px_4()
                 .text_center()
                 .font_weight(gpui::FontWeight::MEDIUM)
-                .text_size(px(if column >= 520. { 30. } else { 24. }))
+                .text_size(px(if column >= 520. && !preview { 30. } else { 24. }))
                 .line_height(gpui::relative(1.2))
                 .text_color(rgb(TEXT))
                 .child(crate::shared::i18n::t(greeting_key(local_hour())).to_string()),

@@ -16,7 +16,7 @@ fn write_is_refused_while_desktop_runs() {
     std::fs::write(&file, r#"{"locale":"en-US"}"#).unwrap();
     let err = update_settings_at(&file, || true, |s| s.locale = Some("zh-CN".into())).unwrap_err();
     assert!(matches!(err, SettingsError::DesktopRunning));
-    assert!(err.to_string().contains("change this in GCode desktop"));
+    assert!(err.to_string().contains("change this in ZCode desktop"));
     assert_eq!(
         std::fs::read_to_string(&file).unwrap(),
         r#"{"locale":"en-US"}"#
@@ -126,6 +126,32 @@ fn voice_on() -> crate::shared::voice_settings::VoiceSettings {
 
 fn raw_json(path: &std::path::Path) -> serde_json::Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+#[test]
+fn legacy_voice_is_normalized_on_read_and_persisted_on_the_next_shared_save() {
+    use crate::shared::voice_settings::DEFAULT_VOICE;
+
+    let dir = scratch("voice-migration");
+    let file = dir.join("setting.json");
+    let own = gpui_settings_path(&file);
+    for id in ["af_sky", "unknown-id"] {
+        let mut expected = serde_json::json!({
+            "gpuiVoice": {
+                "voice": id, "enabled": true, "speed": 1.5,
+                "volume": 0.25, "onlyWhenUnfocused": true
+            },
+            "gpuiCodeSearch": false
+        });
+        std::fs::write(&own, expected.to_string()).unwrap();
+        let loaded = load_settings_from_path(&file);
+        assert_eq!(loaded.gpui_voice.unwrap().voice, DEFAULT_VOICE);
+        assert_eq!(raw_json(&own), expected);
+        update_settings_at(&file, || false, |s| s.locale = Some("en-US".into())).unwrap();
+        expected["gpuiVoice"]["voice"] = DEFAULT_VOICE.into();
+        assert_eq!(raw_json(&own), expected);
+    }
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
@@ -249,10 +275,12 @@ fn an_unparseable_gpui_file_is_never_overwritten() {
 
 #[test]
 fn voice_settings_round_trip_under_one_gpui_key() {
+    use crate::shared::voice_settings::DEFAULT_VOICE;
+
     let settings = AppSettings {
         gpui_voice: Some(crate::shared::voice_settings::VoiceSettings {
             enabled: true,
-            voice: "bm_george".into(),
+            voice: DEFAULT_VOICE.into(),
             speed: 1.2,
             volume: 0.5,
             only_when_unfocused: true,
@@ -261,12 +289,12 @@ fn voice_settings_round_trip_under_one_gpui_key() {
     };
     let raw = serde_json::to_value(&settings).unwrap();
     assert_eq!(raw["gpuiVoice"]["onlyWhenUnfocused"], true);
-    assert_eq!(raw["gpuiVoice"]["voice"], "bm_george");
+    assert_eq!(raw["gpuiVoice"]["voice"], DEFAULT_VOICE);
     let back: AppSettings = serde_json::from_value(raw).unwrap();
     assert_eq!(back.gpui_voice, settings.gpui_voice);
     let partial: AppSettings =
         serde_json::from_value(serde_json::json!({ "gpuiVoice": { "enabled": true } })).unwrap();
     let voice = partial.gpui_voice.unwrap();
     assert!(voice.enabled && !voice.only_when_unfocused);
-    assert_eq!(voice.voice, "af_sky");
+    assert_eq!(voice.voice, DEFAULT_VOICE);
 }

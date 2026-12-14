@@ -2,8 +2,8 @@
 //! composer, terminal) and, when open and it fits, the docked side pane.
 
 use crate::app::layout::{
-    CENTER_MIN_WIDTH, PANEL_GAP, PANEL_RADIUS, SIDE_PANE_WIDTH, SIDEBAR_WIDTH,
-    conversation_padding, conversation_width, side_pane_fits,
+    CENTER_MIN_WIDTH, PANEL_GAP, PANEL_RADIUS, SIDEBAR_WIDTH, conversation_padding,
+    desktop_preview, dock_width, reading_width, side_pane_fits,
 };
 use crate::app::mobile_shell::is_compact;
 use crate::app::root::RootView;
@@ -45,19 +45,18 @@ impl RootView {
         let dock_open = self.dock_open && tools;
         let compact = is_compact(window_width);
         let sidebar_visible = !self.sidebar_hidden(compact);
-        let docked = dock_open && side_pane_fits(window_width, sidebar_visible);
-        let side = if docked {
-            SIDE_PANE_WIDTH + PANEL_GAP
-        } else {
-            0.
-        };
+        let preview = desktop_preview(tools);
+        let width = dock_width(window_width, sidebar_visible, preview);
+        let docked =
+            dock_open && !(preview && compact) && side_pane_fits(window_width, sidebar_visible);
+        let side = if docked { width + PANEL_GAP } else { 0. };
         let sidebar = if sidebar_visible { SIDEBAR_WIDTH } else { 0. };
         let center = if compact {
             window_width - 2. * PANEL_GAP
         } else {
             (window_width - sidebar - PANEL_GAP - side).max(CENTER_MIN_WIDTH)
         };
-        let column = conversation_width(center, input.is_draft || input.rows_empty);
+        let column = reading_width(center, input.is_draft || input.rows_empty, preview);
         let padding = conversation_padding(center);
         self.conversation_column = column;
         let PanelInputs {
@@ -111,7 +110,7 @@ impl RootView {
             .flex_col()
             .gap_1p5()
             .pt_1()
-            .pb(px(padding / 2.))
+            .pb(px(if preview { 16. } else { padding / 2. }))
             .when(!is_read_only, |el| {
                 el.children(self.queue_panel(queue.as_ref(), cx))
                     .children(self.intent_banner(&intent, cx))
@@ -136,6 +135,7 @@ impl RootView {
                 .child(crate::app::draft_greeting::draft_greeting(
                     column,
                     window.scale_factor(),
+                    preview,
                     cx,
                 ))
                 .child(composer_region);
@@ -186,7 +186,7 @@ impl RootView {
                     .child(body)
                     // Narrow windows keep the side pane as an overlay.
                     .when(dock_open && !docked, |el| {
-                        el.child(self.dock_pane(false, cx))
+                        el.child(self.dock_pane(false, width, cx))
                     }),
             )
             .children(bottom)
@@ -203,7 +203,7 @@ impl RootView {
             .pr(px(PANEL_GAP))
             .when(compact, |el| el.pl(px(PANEL_GAP)))
             .child(centre)
-            .when(docked, |el| el.child(self.dock_pane(true, cx)))
+            .when(docked, |el| el.child(self.dock_pane(true, width, cx)))
             .into_any_element()
     }
 }

@@ -13,6 +13,14 @@ license texts under `assets/`.
 
 ## Local changes
 
+2026-12-14, exposed the existing `menus::menu_under` host for custom
+composer triggers. The host still owns menu placement, focus and keyboard input.
+
+2026-12-14, moved to standalone GPUI v0.3.0. Use GPUI's blanket
+`IntoElement` implementation, non-generic `Path` and asynchronous window
+creation. The desktop platform selector is excluded on Android, where
+`gpui_android` already owns startup.
+
 2026-11-01, GPUI moved from Zed `1a28cff4` to `c408f8ef` (the pin in `Cargo.toml`
 must match `apps/zcode-gpui`). Only API ports, no behaviour changes:
 

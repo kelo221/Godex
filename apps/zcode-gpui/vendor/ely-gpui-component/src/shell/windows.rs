@@ -1,4 +1,3 @@
-use anyhow::Context as _;
 use gpui::{
     AnyView, AnyWindowHandle, App, AppContext, Bounds, Context, Entity, FocusHandle, Global,
     InteractiveElement, IntoElement, ParentElement, Pixels, Point, Render, SharedString, Size,
@@ -66,7 +65,7 @@ pub fn open_hosted<T: IntoElement + Clone + 'static>(
     size: Size<Pixels>,
     content: T,
     cx: &mut App,
-) -> anyhow::Result<WindowHandle<Hosted<T>>> {
+) -> gpui::Task<anyhow::Result<WindowHandle<Hosted<T>>>> {
     let title = title.into();
     let options = WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(None, size, cx))),
@@ -75,13 +74,12 @@ pub fn open_hosted<T: IntoElement + Clone + 'static>(
         is_minimizable: false,
         ..Default::default()
     };
-    let handle = cx.open_window(options, |window, cx| {
+    cx.open_window(options, move |window, cx| {
+        log::info!("window: opened {title}");
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         cx.new(|_| Hosted::new(content, focus))
-    })?;
-    log::info!("window: opened {title}");
-    Ok(handle)
+    })
 }
 
 /// Windows opened through it, oldest first, with where each opened.
@@ -98,8 +96,8 @@ impl WindowManager {
         title: impl Into<SharedString>,
         size: Size<Pixels>,
         cx: &mut App,
-        build: impl FnOnce(&mut Window, &mut App) -> Entity<V>,
-    ) -> anyhow::Result<WindowHandle<V>> {
+        build: impl FnOnce(&mut Window, &mut App) -> Entity<V> + 'static,
+    ) -> gpui::Task<anyhow::Result<WindowHandle<V>>> {
         let title = title.into();
         Self::windows(cx);
         let theme = cx.theme();
@@ -118,14 +116,19 @@ impl WindowManager {
             titlebar: Some(titlebar(title.clone(), cx)),
             ..Default::default()
         };
-        let handle = cx.open_window(options, build)?;
-        cx.default_global::<WindowManager>().windows.push((
-            handle.into(),
-            title.clone(),
-            bounds.origin,
-        ));
-        log::info!("window manager: opened {title}");
-        Ok(handle)
+        let opening = cx.open_window(options, build);
+        cx.spawn(async move |cx| {
+            let handle = opening.await?;
+            cx.update(|cx| {
+                cx.default_global::<WindowManager>().windows.push((
+                    handle.into(),
+                    title.clone(),
+                    bounds.origin,
+                ));
+            });
+            log::info!("window manager: opened {title}");
+            Ok(handle)
+        })
     }
 
     /// Managed windows still open, oldest first.
@@ -170,13 +173,13 @@ impl MiniWindow {
         corner: Option<Corner>,
         view: AnyView,
         cx: &mut App,
-    ) -> anyhow::Result<WindowHandle<MiniWindow>> {
+    ) -> gpui::Task<anyhow::Result<WindowHandle<MiniWindow>>> {
         let title = title.into();
         let back = cx.active_window();
-        let area = cx
-            .primary_display()
-            .context("a mini window needs a display")?
-            .bounds();
+        let Some(display) = cx.primary_display() else {
+            return gpui::Task::ready(Err(anyhow::anyhow!("a mini window needs a display")));
+        };
+        let area = display.bounds();
         let margin = cx.theme().window_margin();
         let (left, top) = (area.left() + margin, area.top() + margin * 2.0);
         let (right, bottom) = (
@@ -198,15 +201,14 @@ impl MiniWindow {
             is_minimizable: false,
             ..Default::default()
         };
-        let handle = cx.open_window(options, |_, cx| {
+        cx.open_window(options, move |_, cx| {
+            log::info!("mini window: opened {title} at {corner:?}");
             cx.new(|_| MiniWindow {
                 title: title.clone(),
                 view,
                 back,
             })
-        })?;
-        log::info!("mini window: opened {title} at {corner:?}");
-        Ok(handle)
+        })
     }
 }
 

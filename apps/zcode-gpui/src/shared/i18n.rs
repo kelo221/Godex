@@ -197,6 +197,13 @@ mod tests {
     }
 
     #[test]
+    fn new_chat_placeholder_names_godex_in_both_languages() {
+        for locale in [Locale::EnUs, Locale::ZhCn] {
+            assert!(t_locale("chat.placeholder.newTask", locale).contains("Godex"));
+        }
+    }
+
+    #[test]
     fn test_exact_lookup() {
         let en = t_locale("quickPick.command.newTask", Locale::EnUs);
         assert_eq!(en, "New task");

@@ -59,7 +59,7 @@ impl CrashReporter {
         self
     }
 
-    pub fn open(self, cx: &mut App) -> anyhow::Result<WindowHandle<Hosted<CrashReporter>>> {
+    pub fn open(self, cx: &mut App) -> gpui::Task<anyhow::Result<WindowHandle<Hosted<CrashReporter>>>> {
         let size = cx.theme().dialog_window();
         open_hosted(format!("{} crashed", self.name), size, self, cx)
     }

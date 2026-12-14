@@ -1,7 +1,7 @@
 name: gpui-release
 
 # Builds the Windows GPUI bundle: zcode-gpui.exe, the compiled CLI backend, the
-# browser native host and extension, and the voice sidecar. A pushed tag
+# browser native host and extension. A pushed tag
 # `gpui-v*` publishes a GitHub Release; a manual run only uploads the zip as a
 # workflow artifact.
 on:
@@ -29,11 +29,13 @@ jobs:
         with:
           bun-version: 1.4.3
 
+      - name: Check standalone GPUI pins
+        run: bun test ./scripts/check-gpui-source.test.mjs
+
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: |
             apps/zcode-gpui
-            apps/zcode-voice
 
       - name: Install JS dependencies
         run: bun install --frozen-lockfile --ignore-scripts
@@ -58,28 +60,22 @@ jobs:
           done
 
       - name: Build GPUI and the browser native host
-        run: cargo build --release --manifest-path apps/zcode-gpui/Cargo.toml
-
-      # espeak-ng needs cmake and libclang; both ship on the Windows runner image.
-      - name: Build the voice sidecar
-        env:
-          LIBCLANG_PATH: C:\Program Files\LLVM\bin
-          CMAKE_POLICY_VERSION_MINIMUM: "3.5"
-        run: cargo build --release --manifest-path apps/zcode-voice/Cargo.toml
+        run: cargo build --locked --release --manifest-path apps/zcode-gpui/Cargo.toml
 
       - name: Package
         run: bun scripts/package-gpui.mjs --skip-build --with-backend
 
-      # package-gpui only warns when voice is missing; a release must be complete.
       - name: Check the bundle
         shell: bash
         run: |
           cd dist/zcode-gpui
           for f in zcode-gpui.exe zcode-browser-host.exe zcode-backend.exe \
                    provider/zcode-builtin.json node_modules/ripgrep/package.json \
-                   browser-extension/manifest.json \
-                   zcode-voice.exe DirectML.dll espeak-ng-data/phontab; do
+                   browser-extension/manifest.json; do
             [ -e "$f" ] || { echo "::error::missing $f"; exit 1; }
+          done
+          for f in zcode-voice.exe DirectML.dll espeak-ng-data zcode-voice-NOTICE.md; do
+            [ ! -e "$f" ] || { echo "::error::obsolete voice artifact $f"; exit 1; }
           done
           cp ../../LICENSE LICENSE.txt
           cp ../../apps/zcode-gpui/THIRD-PARTY-NOTICES.md THIRD-PARTY-NOTICES.md
@@ -93,7 +89,7 @@ jobs:
           else
             label="gpui-$(git rev-parse --short HEAD)"
           fi
-          name="zcode-gpui-${label#gpui-}-windows-x64"
+          name="godex-${label#gpui-}-windows-x64"
           mkdir -p out
           (cd dist && mv zcode-gpui "$name" && 7z a -tzip -mx=7 "../out/$name.zip" "$name" > /dev/null)
           (cd out && sha256sum "$name.zip" > "$name.zip.sha256" && cat "$name.zip.sha256")
@@ -112,20 +108,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'EOF'
-          Unofficial Windows build of GCode, the community GPUI client for the ZCode agent (x64). Unzip anywhere and run `zcode-gpui.exe`.
+          Godex for Windows x64, compatibility build. Unzip and run `zcode-gpui.exe`.
 
           - Includes the compiled CLI backend, so no repository checkout, Node or Bun is needed.
-          - Models use API-key providers; GPUI cannot configure providers yet.
+          - Chat uses the GCode runtime. Configure a provider under Model settings.
+          - The Codex account preview is available separately from source. See the README on main.
           - Browser Use: load `browser-extension/` unpacked in Helium or Chrome, then click Register in Settings › Browser Use.
-          - Voice downloads its ~350 MB model on first use.
+          - Voice runs locally and downloads Phonon 31M English on first use.
           - The executables are not code-signed, so SmartScreen may warn on first launch.
           - Settings › Subagents management needs Bun and a repository checkout, or an installed ZCode Desktop.
-
-          `zcode-voice.exe` is GPL-3.0-or-later (it links eSpeak NG); its source is `apps/zcode-voice` at this tag. Everything else is Apache-2.0.
 
           Check the download with the `.sha256` file. See the repository README for what the fork adds.
           EOF
           gh release create "${{ github.ref_name }}" out/* \
-            --title "GCode ${GITHUB_REF_NAME#gpui-}" \
+            --title "Godex ${GITHUB_REF_NAME#gpui-}" \
             --notes-file notes.md \
             --verify-tag

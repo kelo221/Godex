@@ -1,14 +1,9 @@
-//! Voice: agents speak to the user on the desktop (spec: VOICE.md).
-//!
-//! `VoiceService` lives on `AppState` only in the desktop branch, so the
-//! phone build runs none of it; reverse RPCs never reach the phone anyway.
-//!
-//! Event order for one Speak call: agent `interaction/speak` (stdio) ->
-//! `route_voice_rpc` checks settings and focus -> marks the session as spoken
-//! this turn -> sends `{"op":"speak"}` to the sidecar (spawned lazily) ->
-//! answers `{accepted}` at once; sidecar events update `status` afterwards.
+//! Desktop speech. GPUI owns admission and status; the worker owns synthesis and playback.
 
-pub(crate) mod process;
+#[cfg(not(target_os = "android"))]
+mod model;
+#[cfg(not(target_os = "android"))]
+mod process;
 mod rpc;
 #[cfg(test)]
 mod rpc_tests;
@@ -16,133 +11,106 @@ pub(crate) mod rules;
 
 use crate::shared::voice_settings::VoiceSettings;
 use gpui::App;
-use process::Sidecar;
-use std::time::{Duration, Instant};
-
-/// Unload the sidecar (and its ~450 MB working set) this long after its last
-/// line finished. A restart reloads the model from the OS file cache in about
-/// 0.6 s, so keeping it resident buys little; the grace period only lets a
-/// Speak call and a fallback line in the same moment share one load.
-pub(crate) const IDLE_UNLOAD: Duration = Duration::from_secs(30);
+#[cfg(not(target_os = "android"))]
+use process::{Worker, WorkerEvent};
+use std::collections::HashSet;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum VoiceStatus {
     NotStarted,
-    /// No `zcode-voice` executable was found.
-    Missing,
     Loading,
-    Downloading {
-        file: String,
-        percent: u32,
-    },
+    Downloading { file: String, percent: u32 },
     Ready,
-    Failed {
-        code: String,
-        message: String,
-    },
+    Failed { code: String, message: String },
 }
 
 pub(crate) struct VoiceService {
     pub(crate) status: VoiceStatus,
-    /// Voices the running sidecar reported; empty until `ready`.
-    pub(crate) voices: Vec<String>,
     pub(crate) window_active: bool,
     pub(crate) ledger: rules::TurnLedger,
-    sidecar: Option<Sidecar>,
+    #[cfg(not(target_os = "android"))]
+    worker: Option<Worker>,
     generation: u64,
     next_id: u64,
-    /// Lines sent to the sidecar that haven't been spoken, dropped or failed.
-    /// The sidecar is never unloaded while this is non-zero, which also
-    /// covers the first-run model download.
-    pending: u32,
-    last_activity: Instant,
+    pending: HashSet<u64>,
 }
 
 impl VoiceService {
     pub(crate) fn new() -> Self {
         Self {
             status: VoiceStatus::NotStarted,
-            voices: Vec::new(),
             window_active: true,
             ledger: Default::default(),
-            sidecar: None,
+            #[cfg(not(target_os = "android"))]
+            worker: None,
             generation: 0,
             next_id: 0,
-            pending: 0,
-            last_activity: Instant::now(),
+            pending: HashSet::new(),
         }
     }
 
-    pub(crate) fn running(&self) -> bool {
-        self.sidecar.is_some()
+    #[cfg(test)]
+    fn running(&self) -> bool {
+        #[cfg(not(target_os = "android"))]
+        return self.worker.is_some();
+        #[cfg(target_os = "android")]
+        false
     }
 
-    pub(crate) fn shutdown(&mut self) {
-        self.sidecar = None;
-        self.pending = 0;
-        if !matches!(
-            self.status,
-            VoiceStatus::Failed { .. } | VoiceStatus::Missing
-        ) {
+    fn stop(&mut self) {
+        // 旧事件可能已排进 GPUI；先切换代次，再通知工作线程，避免误结束同编号的新任务。
+        self.generation += 1;
+        self.pending.clear();
+        #[cfg(not(target_os = "android"))]
+        if let Some(worker) = &self.worker {
+            worker.stop(self.generation);
+        }
+        if !matches!(self.status, VoiceStatus::Failed { .. }) {
             self.status = VoiceStatus::NotStarted;
         }
     }
 
-    fn idle_expired(&self, now: Instant) -> bool {
-        idle_due(self.running(), self.pending, self.last_activity, now)
+    pub(crate) fn shutdown(&mut self) {
+        self.stop();
+        #[cfg(not(target_os = "android"))]
+        drop(self.worker.take());
     }
 
-    /// Applies one sidecar event of the current generation.
-    fn apply_event(&mut self, event: &serde_json::Value) {
-        let field = |k: &str| {
-            event
-                .get(k)
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string()
-        };
-        match event.get("event").and_then(|v| v.as_str()).unwrap_or("") {
-            "loading" => self.status = VoiceStatus::Loading,
-            "downloading" => {
-                self.status = VoiceStatus::Downloading {
-                    file: field("file"),
-                    percent: event.get("percent").and_then(|v| v.as_u64()).unwrap_or(0) as u32,
-                }
-            }
-            "ready" => {
-                self.status = VoiceStatus::Ready;
-                self.voices = event
-                    .get("voices")
-                    .and_then(|v| v.as_array())
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|v| v.as_str().map(str::to_string))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-            }
-            // Per-job errors (with an id) keep the engine state; lifecycle
-            // errors (no id) mean the engine itself can't speak.
-            "error" if event.get("id").is_none() => {
-                self.status = VoiceStatus::Failed {
-                    code: field("code"),
-                    message: field("message"),
-                }
-            }
-            "spoken" | "dropped" | "error" => self.finish_job(),
-            "started" => self.last_activity = Instant::now(),
-            _ => {}
+    #[cfg(not(target_os = "android"))]
+    fn apply_worker_event(&mut self, generation: u64, event: WorkerEvent) -> bool {
+        if self.generation != generation {
+            return false;
         }
+        match event {
+            WorkerEvent::Started(id) => return self.pending.contains(&id),
+            WorkerEvent::Spoken(id) | WorkerEvent::Dropped(id) => return self.pending.remove(&id),
+            WorkerEvent::Loading => self.status = VoiceStatus::Loading,
+            WorkerEvent::Downloading(percent) => {
+                self.status = VoiceStatus::Downloading {
+                    file: "model.q8.gguf".into(),
+                    percent: percent.into(),
+                };
+            }
+            WorkerEvent::Ready => self.status = VoiceStatus::Ready,
+            WorkerEvent::Unloaded if !self.pending.is_empty() => return false,
+            WorkerEvent::Unloaded => self.status = VoiceStatus::NotStarted,
+            WorkerEvent::Failed { id, code, message } => {
+                if !self.pending.contains(&id) {
+                    return false;
+                }
+                self.status = VoiceStatus::Failed { code, message };
+                self.shutdown();
+            }
+            WorkerEvent::Exited => {
+                self.status = VoiceStatus::Failed {
+                    code: "worker".into(),
+                    message: "Voice worker stopped unexpectedly".into(),
+                };
+                self.shutdown();
+            }
+        }
+        true
     }
-
-    fn finish_job(&mut self) {
-        self.pending = self.pending.saturating_sub(1);
-        self.last_activity = Instant::now();
-    }
-}
-
-fn idle_due(running: bool, pending: u32, last_activity: Instant, now: Instant) -> bool {
-    running && pending == 0 && now.saturating_duration_since(last_activity) >= IDLE_UNLOAD
 }
 
 /// The committed voice settings (defaults when unset or no owner exists).
@@ -152,73 +120,92 @@ pub(crate) fn settings(cx: &App) -> VoiceSettings {
         .unwrap_or_default()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "android")))]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
-    fn lifecycle_events_drive_status() {
+    fn stop_invalidates_old_events_even_when_the_next_line_reuses_the_id() {
+        use super::process::WorkerEvent;
+
         let mut service = VoiceService::new();
-        service.apply_event(&json!({"event":"loading"}));
-        assert_eq!(service.status, VoiceStatus::Loading);
-        service.apply_event(&json!({"event":"downloading","file":"0.onnx","percent":42}));
-        assert_eq!(
-            service.status,
-            VoiceStatus::Downloading {
-                file: "0.onnx".into(),
-                percent: 42
-            }
-        );
-        service.apply_event(&json!({"event":"ready","voices":["af_sky","bm_george"]}));
+        let old = service.generation;
+        service.pending.insert(7);
+        service.stop();
+        assert!(service.pending.is_empty());
+        let current = service.generation;
+        assert_ne!(current, old);
+        service.pending.insert(7);
+        assert!(service.apply_worker_event(current, WorkerEvent::Loading));
+        for event in [
+            WorkerEvent::Started(7),
+            WorkerEvent::Spoken(7),
+            WorkerEvent::Dropped(7),
+            WorkerEvent::Downloading(42),
+            WorkerEvent::Ready,
+            WorkerEvent::Unloaded,
+            WorkerEvent::Failed {
+                id: 7,
+                code: "audio".into(),
+                message: "old device error".into(),
+            },
+        ] {
+            assert!(!service.apply_worker_event(old, event));
+            assert_eq!(service.status, VoiceStatus::Loading);
+            assert!(service.pending.contains(&7));
+        }
+        assert!(service.apply_worker_event(current, WorkerEvent::Ready));
         assert_eq!(service.status, VoiceStatus::Ready);
-        assert_eq!(service.voices, ["af_sky", "bm_george"]);
+        assert!(service.apply_worker_event(current, WorkerEvent::Started(7)));
+        assert!(service.apply_worker_event(current, WorkerEvent::Spoken(7)));
+        assert!(service.pending.is_empty());
+        service.pending.insert(8);
+        for late in [
+            WorkerEvent::Started(7),
+            WorkerEvent::Spoken(7),
+            WorkerEvent::Dropped(7),
+        ] {
+            assert!(!service.apply_worker_event(current, late));
+            assert!(service.pending.contains(&8));
+        }
+        assert!(service.apply_worker_event(current, WorkerEvent::Dropped(8)));
+        assert!(service.apply_worker_event(current, WorkerEvent::Unloaded));
+        assert_eq!(service.status, VoiceStatus::NotStarted);
     }
 
     #[test]
-    fn only_lifecycle_errors_fail_the_engine() {
+    fn shutdown_invalidates_events_before_any_replacement_starts() {
+        use super::process::WorkerEvent;
+
         let mut service = VoiceService::new();
-        service.apply_event(&json!({"event":"ready","voices":[]}));
-        service
-            .apply_event(&json!({"event":"error","id":"v1","code":"synth_failed","message":"x"}));
-        assert_eq!(service.status, VoiceStatus::Ready);
-        service.apply_event(&json!({"event":"error","code":"espeak_missing","message":"no data"}));
-        assert_eq!(
+        let prior = service.generation;
+        service.pending.insert(1);
+        service.shutdown();
+        assert_ne!(service.generation, prior);
+        assert!(service.pending.is_empty());
+        assert!(!service.apply_worker_event(prior, WorkerEvent::Ready));
+        assert_eq!(service.status, VoiceStatus::NotStarted);
+    }
+
+    #[test]
+    fn progress_and_failures_apply_only_to_the_live_worker() {
+        use super::process::WorkerEvent;
+        let mut service = VoiceService::new();
+        service.pending.insert(2);
+        assert!(service.apply_worker_event(0, WorkerEvent::Downloading(42)));
+        assert!(matches!(
             service.status,
-            VoiceStatus::Failed {
-                code: "espeak_missing".into(),
-                message: "no data".into()
-            }
-        );
-    }
-
-    #[test]
-    fn idle_expiry_needs_a_running_sidecar() {
-        let service = VoiceService::new();
-        assert!(!service.idle_expired(Instant::now() + IDLE_UNLOAD * 2));
-    }
-
-    #[test]
-    fn finished_lines_count_down_without_underflow() {
-        let mut service = VoiceService::new();
-        service.pending = 2;
-        service.apply_event(&json!({"event":"spoken","id":"v1"}));
-        assert_eq!(service.pending, 1);
-        service
-            .apply_event(&json!({"event":"error","id":"v2","code":"synth_failed","message":"x"}));
-        assert_eq!(service.pending, 0);
-        service.apply_event(&json!({"event":"dropped","id":"late"}));
-        assert_eq!(service.pending, 0);
-    }
-
-    #[test]
-    fn unloads_only_when_running_drained_and_quiet() {
-        let last = Instant::now();
-        let due = last + IDLE_UNLOAD;
-        assert!(idle_due(true, 0, last, due));
-        assert!(!idle_due(true, 0, last, due - Duration::from_secs(1)));
-        // A queued, playing or still-downloading line keeps it loaded.
-        assert!(!idle_due(true, 1, last, due + IDLE_UNLOAD * 10));
-        assert!(!idle_due(false, 0, last, due));
+            VoiceStatus::Downloading { percent: 42, .. }
+        ));
+        let error = |id| WorkerEvent::Failed {
+            id,
+            code: "audio".into(),
+            message: "No output device".into(),
+        };
+        assert!(!service.apply_worker_event(0, error(1)));
+        assert!(service.apply_worker_event(0, error(2)));
+        assert!(!service.apply_worker_event(0, WorkerEvent::Ready));
+        assert!(matches!(service.status, VoiceStatus::Failed { .. }));
+        assert!(service.pending.is_empty());
     }
 }

@@ -53,8 +53,8 @@ fn phone_pages_swap_sidebar_and_chat_and_back_returns_home() {
     resize(&mut window, 411.);
     window.draw();
     let home = targets(&mut app);
-    assert!(home.contains(&"workspace-sidebar".to_string()));
-    assert!(!home.contains(&"mobile-back-home".to_string()));
+    assert!(home.iter().any(|value| value == "workspace-sidebar"));
+    assert!(!home.iter().any(|value| value == "mobile-back-home"));
 
     // An explicit "New task" opens the chat page without the sidebar.
     window.update(|view, window, cx| {
@@ -68,8 +68,8 @@ fn phone_pages_swap_sidebar_and_chat_and_back_returns_home() {
     clear_targets(&mut app);
     window.draw();
     let chat = targets(&mut app);
-    assert!(chat.contains(&"mobile-back-home".to_string()));
-    assert!(!chat.contains(&"workspace-sidebar".to_string()));
+    assert!(chat.iter().any(|value| value == "mobile-back-home"));
+    assert!(!chat.iter().any(|value| value == "workspace-sidebar"));
 
     let back = app.read(|cx| cx.global::<TestTargets>().0["mobile-back-home"].center());
     window.simulate_click(back, MouseButton::Left);
@@ -112,8 +112,8 @@ fn wide_windows_keep_the_desktop_layout_on_either_page() {
     window.update(|view, _, _| view.show_chat_page());
     window.draw();
     let wide = targets(&mut app);
-    assert!(wide.contains(&"workspace-sidebar".to_string()));
-    assert!(!wide.contains(&"mobile-back-home".to_string()));
+    assert!(wide.iter().any(|value| value == "workspace-sidebar"));
+    assert!(!wide.iter().any(|value| value == "mobile-back-home"));
 }
 
 #[test]

@@ -36,8 +36,8 @@ impl HexError {
             )
             .into(),
             Self::Unauthorized => label(
-                "Hex rejected GCode's token. Restart Hex and try again.",
-                "Hex 拒绝了 GCode 的令牌。请重启 Hex 后重试。",
+                "Hex rejected Godex's token. Restart Hex and try again.",
+                "Hex 拒绝了 Godex 的令牌。请重启 Hex 后重试。",
             )
             .into(),
             Self::Api { code, .. } if code == "model-not-loaded" => label(

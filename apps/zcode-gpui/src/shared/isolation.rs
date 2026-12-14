@@ -224,7 +224,6 @@ impl IsolatedSettings {
                     | "WINDIR"
                     | "LANG"
                     | "LC_ALL"
-                    | "ELECTRON_RUN_AS_NODE"
             )
         });
         for (key, path) in [

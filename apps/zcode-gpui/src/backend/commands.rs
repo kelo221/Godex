@@ -176,6 +176,8 @@ impl AppState {
     }
 
     pub fn select_session(&mut self, ws_key: &str, sid: &str, cx: &mut Context<Self>) {
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        self.open_tasks(ws_key, sid, cx);
         self.save_current_draft(cx);
         self.clear_subagent_view();
         self.active = Some(sid.to_string());

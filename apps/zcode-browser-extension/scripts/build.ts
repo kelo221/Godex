@@ -1,10 +1,10 @@
 /**
  * Builds the unpacked extension into `dist/`: bundles the service worker
  * with the shared command layer, inlines the pinned Playwright injected
- * script, and copies the manifest and notices. Run with `bun scripts/build.ts`.
+ * script, and copies the manifest, icons and notices. Run with `bun scripts/build.ts`.
  */
 import { readPlaywrightInjectedScriptSource } from "@zcode/browser-commands/node";
-import { copyFile, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,6 +34,7 @@ if (!result.success) {
 }
 
 await copyFile(join(root, "manifest.json"), join(outdir, "manifest.json"));
+await cp(join(root, "icons"), join(outdir, "icons"), { recursive: true });
 // Apache-2.0 asks redistributions to carry the license and NOTICE file.
 const playwrightDir = dirname(
   Bun.resolveSync(

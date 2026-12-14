@@ -7,19 +7,24 @@
     "gpui": "cargo build --bins --manifest-path apps/zcode-gpui/Cargo.toml && cargo run --manifest-path apps/zcode-gpui/Cargo.toml -- --workspace .",
     "dev:gpui": "cargo build --bins --manifest-path apps/zcode-gpui/Cargo.toml && cargo run --manifest-path apps/zcode-gpui/Cargo.toml -- --workspace .",
     "start:gpui": "cargo build --release --bins --manifest-path apps/zcode-gpui/Cargo.toml && bun apps/zcode-gpui/scripts/build_backend.ts --outdir apps/zcode-gpui/target/release && cargo run --release --manifest-path apps/zcode-gpui/Cargo.toml",
-    "package:gpui": "node scripts/package-gpui.mjs",
-    "prepare": "husky && bun run build:cua",
-    "build:cua": "bun run --filter @zcode/zcode-cua build",
-    "typecheck": "tsc -b packages/shared/tsconfig.testing.json packages/shared packages/browser-commands apps/zcode-browser-extension",
+    "package:gpui": "bun scripts/package-gpui.mjs",
+    "build:godex-backend": "bun scripts/godex-backend.mjs",
+    "dev:godex-account": "cargo run --locked --manifest-path apps/zcode-gpui/Cargo.toml --features godex-preview -- --settings-section general",
+    "test:godex-sources": "bun test ./scripts/check-gpui-source.test.mjs ./scripts/godex-backend.test.mjs",
+    "test:godex": "bun run test:godex-sources && cargo test --locked --manifest-path crates/codex-bridge/Cargo.toml -- --include-ignored && cargo test --locked --manifest-path crates/godex-typescript/Cargo.toml && cargo test --locked --manifest-path crates/godex-cells/Cargo.toml -- --include-ignored",
+    "test:browser": "bun --bun vitest run --config apps/zcode-gpui/scripts/vitest.browser.config.ts",
+    "prepare": "bun --bun husky && bun run build:cua",
+    "build:cua": "bun run --bun --filter @zcode/zcode-cua build",
+    "typecheck": "bun --bun tsc -b packages/shared/tsconfig.testing.json packages/shared packages/browser-commands apps/zcode-browser-extension",
     "typecheck:fast": "bun apps/zcode-gpui/scripts/typecheck_fast.ts",
-    "lint": "oxlint",
-    "lint:fix": "oxlint --fix --fix-suggestions",
-    "fmt": "oxfmt",
-    "fmt:check": "oxfmt --check",
+    "lint": "bun --bun oxlint",
+    "lint:fix": "bun --bun oxlint --fix --fix-suggestions",
+    "fmt": "bun --bun oxfmt",
+    "fmt:check": "bun --bun oxfmt --check",
     "verify:pre-push": "cargo fmt --check --manifest-path apps/zcode-gpui/Cargo.toml && cargo clippy --manifest-path apps/zcode-gpui/Cargo.toml --all-targets -- -D warnings",
-    "architecture:check": "node scripts/architecture/architecture-check.mjs check",
-    "architecture:context": "node scripts/architecture/architecture-check.mjs context",
-    "dep:refs": "node scripts/dep-refs.mjs"
+    "architecture:check": "bun scripts/architecture/architecture-check.mjs check",
+    "architecture:context": "bun scripts/architecture/architecture-check.mjs context",
+    "dep:refs": "bun scripts/dep-refs.mjs"
   },
   "dependencies": {
     "border-beam": "^1.0.1",
@@ -56,7 +61,7 @@
     "@tanstack/react-virtual": "^3.13.23"
   },
   "engines": {
-    "node": ">=24.0.0"
+    "bun": ">=1.4.3"
   },
   "packageManager": "bun@1.4.3",
   "overrides": {

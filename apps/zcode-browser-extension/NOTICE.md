@@ -1,4 +1,4 @@
-# ZCode Browser Use extension: notices
+# Godex Browser Use extension notices
 
 This extension bundles the ZCode browser command layer (`packages/browser-commands`, Apache-2.0, part of this repository) and the following third-party code:
 

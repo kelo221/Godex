@@ -80,6 +80,12 @@ impl RootView {
         );
         #[cfg(test)]
         let footer = crate::app::test_support::track_children(footer, vec!["open-settings".into()]);
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let footer = div()
+            .when(self.desktop_tools(cx), |el| {
+                el.child(self.godex_usage_row(cx))
+            })
+            .child(footer);
         footer.into_any_element()
     }
 }

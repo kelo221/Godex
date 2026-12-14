@@ -135,12 +135,14 @@ impl RootView {
         running: bool,
         cx: &mut Context<Self>,
     ) -> Div {
+        let preview = super::layout::desktop_preview(self.desktop_tools(cx));
         let send = round_button(
             "send-btn",
             I_ARROW_UP,
-            ACCENT,
+            if preview { TEXT } else { ACCENT },
             crate::shared::theme::active_theme().inverse,
         )
+        .when(preview, |button| button.rounded_full().flex_none())
         .hover(|s| s.opacity(0.85))
         .on_click(cx.listener(|this, event: &ClickEvent, _window, cx| {
             let trigger = if crate::composer::delivery::primary_modifier(&event.modifiers()) {
@@ -192,8 +194,16 @@ impl RootView {
         }
         let popup = suggestions.map(|s| self.render_autocomplete_popup(&s, cx));
         let att_tray = Self::render_attachment_tray(&composer, cx);
-        let attach_btn = Self::render_attach_button(cx);
-        let dictation_btn = self.dictation_button(cx);
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let attach_btn = if preview {
+            self.godex_add(cx)
+        } else {
+            Self::render_attach_button(cx).into_any_element()
+        };
+        #[cfg(not(all(feature = "godex-preview", not(target_os = "android"))))]
+        let attach_btn = Self::render_attach_button(cx).into_any_element();
+        let mut dictation_btn = self.dictation_button(cx);
+        let trailing_mic = if preview { dictation_btn.take() } else { None };
         let view = cx.weak_entity();
         let held_confirmation = self.held_queue_confirmation(cx);
         let new_task = self
@@ -201,11 +211,16 @@ impl RootView {
             .read(cx)
             .active_conversation()
             .is_none_or(|c| c.rows.is_empty());
-        if composer.read(cx).new_task != new_task {
-            composer.update(cx, |c, _| c.new_task = new_task);
+        if composer.read(cx).new_task != new_task || composer.read(cx).desktop_preview != preview {
+            composer.update(cx, |c, _| {
+                c.new_task = new_task;
+                c.desktop_preview = preview;
+            });
         }
 
         let container = self.autocomplete_keys(div(), cx);
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let container = container.children(self.task_panel(cx));
         container
             .w_full()
             .min_w_0()
@@ -227,10 +242,13 @@ impl RootView {
                     .min_w_0()
                     .flex()
                     .flex_col()
-                    .gap_3()
-                    .p_3()
-                    .rounded_2xl()
-                    .bg(rgb(INPUT))
+                    .map(|el| {
+                        if preview {
+                            el.gap_2().px_3().py_2p5().rounded(px(20.)).bg(rgb(CARD))
+                        } else {
+                            el.gap_3().p_3().rounded_2xl().bg(rgb(INPUT))
+                        }
+                    })
                     .border_1()
                     .border_color(rgb(BORDER))
                     .hover(|s| s.border_color(rgb(BORDER_HOVER)))
@@ -259,10 +277,18 @@ impl RootView {
                             .child(attach_btn)
                             .children(dictation_btn)
                             .child(self.mode_menu(cx))
-                            .child(self.noise_toggle(cx))
-                            .children(self.auto_compact_toggle(cx))
+                            // 预览版也要直接切换简洁模式，只有自动压缩移入加号菜单。
+                            .child(self.noise_toggle(preview, cx))
+                            .when(!preview, |el| el.children(self.auto_compact_toggle(cx)))
                             .children(self.composer_activity(cx))
-                            .child(self.composer_trailing(running, show_send, stop, send, cx)),
+                            .child(self.composer_trailing(
+                                running,
+                                show_send,
+                                trailing_mic,
+                                stop,
+                                send,
+                                cx,
+                            )),
                     ),
             )
     }
@@ -274,6 +300,7 @@ impl RootView {
         &mut self,
         running: bool,
         show_send: bool,
+        microphone: Option<AnyElement>,
         stop: impl IntoElement,
         send: impl IntoElement,
         cx: &mut Context<Self>,
@@ -288,6 +315,13 @@ impl RootView {
             .gap_1()
             .min_w_0()
             .child(self.composer_selectors(cx))
+            .children(microphone.map(|mic| {
+                let wrapper = div().flex_none().child(mic);
+                #[cfg(test)]
+                let wrapper =
+                    crate::app::test_support::track_children(wrapper, vec!["dictation-btn".into()]);
+                wrapper
+            }))
             .when(running, |el| {
                 el.child({
                     let wrapper = div().child(stop);

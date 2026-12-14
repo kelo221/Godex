@@ -5,7 +5,7 @@ edition.workspace = true
 publish.workspace = true
 license = "Apache-2.0"
 # Vendored from github.com/Dylanmurzello/zed-android-port crates/gpui_android
-# (Apache-2.0) @ 1755a0d45865f985bbfa27f65350a840c7df52d2, adapted to zed 1a28cff.
+# (Apache-2.0) @ 1755a0d45865f985bbfa27f65350a840c7df52d2, adapted to standalone GPUI.
 
 [lib]
 path = "src/gpui_android.rs"

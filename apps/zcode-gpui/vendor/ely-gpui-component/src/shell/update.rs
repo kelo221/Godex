@@ -208,7 +208,7 @@ impl UpdateDialog {
 
     update_actions!();
 
-    pub fn open(self, cx: &mut App) -> anyhow::Result<WindowHandle<Hosted<UpdateDialog>>> {
+    pub fn open(self, cx: &mut App) -> gpui::Task<anyhow::Result<WindowHandle<Hosted<UpdateDialog>>>> {
         let size = cx.theme().dialog_window();
         open_hosted("Software Update", size, self, cx)
     }

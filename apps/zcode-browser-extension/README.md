@@ -1,4 +1,4 @@
-# ZCode browser extension (unofficial GPUI client)
+# Godex Browser Use
 
 A Manifest V3 extension for Helium and Google Chrome. It lets the agent's
 browser tool, running behind the unofficial GPUI client (`apps/zcode-gpui`),
@@ -9,7 +9,7 @@ drive tabs in your own browser. The protocol, owners and security notes are in
   `zcode-browser-host`, which relays to GPUI's loopback bridge.
 - **Commands:** run through `packages/browser-commands`, the same command layer
   Desktop's in-app browser uses, on top of `chrome.debugger`.
-- **Tabs:** agent tabs live in a "ZCode" tab group. Your own tabs are touched
+- **Tabs:** agent tabs live in a "Godex" tab group. Your own tabs are touched
   only after the agent claims them.
 
 ## Build and load
@@ -30,7 +30,7 @@ host accepts.
 ## Tests
 
 ```sh
-node node_modules/vitest/vitest.mjs run apps/zcode-browser-extension   # from the repo root, with Node
+bun --bun vitest run --config apps/zcode-gpui/scripts/vitest.browser.config.ts apps/zcode-browser-extension
 ```
 
 The tests run against fakes of `chrome.debugger`, `chrome.tabs` and native

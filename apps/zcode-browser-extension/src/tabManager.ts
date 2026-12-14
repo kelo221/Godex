@@ -33,7 +33,7 @@ export interface ManagedTab {
   dialog: BrowserDialog | null;
 }
 
-const DEFAULT_GROUP_TITLE = "ZCode";
+const DEFAULT_GROUP_TITLE = "Godex";
 const FALLBACK_VIEWPORT: BrowserViewportSize = { width: 1280, height: 720 };
 
 export function scopeKey(scope: SessionScope): string {

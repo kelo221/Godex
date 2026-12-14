@@ -295,8 +295,8 @@ fn voice_section_renders_on_desktop_and_is_hidden_on_the_phone() {
         app.read(|cx| cx.global::<TestTargets>().0.keys().cloned().collect())
     };
     let desktop = targets(&mut app);
-    assert!(desktop.contains(&"settings-voice".to_string()));
-    assert!(desktop.contains(&"settings-voice-engine".to_string()));
+    assert!(desktop.iter().any(|value| value == "settings-voice"));
+    assert!(desktop.iter().any(|value| value == "settings-voice-engine"));
     app.update(|cx| {
         cx.set_global(TestTargets::default());
         state.update(cx, |s, _| s.phone_client.enabled = true);
@@ -304,9 +304,9 @@ fn voice_section_renders_on_desktop_and_is_hidden_on_the_phone() {
     window.update(|view, window, cx| view.open_settings(window, cx));
     window.draw();
     let phone = targets(&mut app);
-    assert!(phone.contains(&"settings-general".to_string()));
-    assert!(!phone.contains(&"settings-voice".to_string()));
-    assert!(!phone.contains(&"settings-browser".to_string()));
+    assert!(phone.iter().any(|value| value == "settings-general"));
+    assert!(!phone.iter().any(|value| value == "settings-voice"));
+    assert!(!phone.iter().any(|value| value == "settings-browser"));
     assert!(!dir.exists());
 }
 

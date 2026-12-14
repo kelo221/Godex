@@ -43,6 +43,8 @@ impl AppState {
     pub(crate) fn for_test(cx: &mut Context<Self>) -> Self {
         Self {
             workspaces: vec![WorkspaceHandle::new(std::env::temp_dir(), vec![])],
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            tasks: Default::default(),
             active_workspace: None,
             navigation_generation: 0,
             plugin_prompt_applied: 0,

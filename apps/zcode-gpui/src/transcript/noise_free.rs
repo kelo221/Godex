@@ -207,6 +207,13 @@ fn summary_text(summary: Summary, expanded: bool) -> String {
 
 impl RootView {
     pub(crate) fn fold_place(&self, ix: usize, cx: &App) -> Place {
+        let classify = kind;
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let classify: fn(&Row) -> Kind = if self.desktop_tools(cx) {
+            super::activity::kind
+        } else {
+            classify
+        };
         let state = self.state.read(cx);
         let Some(conversation) = state.active_conversation() else {
             return Place::Show;
@@ -215,7 +222,7 @@ impl RootView {
             self.row_index
                 .get(i)
                 .and_then(|id| conversation.rows.get(id))
-                .map_or(Kind::Transparent, kind)
+                .map_or(Kind::Transparent, classify)
         };
         place(ix, self.row_index.len(), kind_at)
     }
@@ -227,12 +234,31 @@ impl RootView {
         expanded: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let preview = crate::app::layout::desktop_preview(self.desktop_tools(cx));
+        #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+        let title = if preview {
+            let state = self.state.read(cx);
+            let text = state.active_conversation().map_or_else(
+                || summary_text(summary, expanded),
+                |conversation| {
+                    super::activity::summary(
+                        conversation.rows.range(leader_id..).map(|(_, row)| row),
+                        crate::shared::i18n::current_locale(),
+                    )
+                },
+            );
+            div().min_w_0().truncate().child(text).into_any_element()
+        } else {
+            summary_text(summary, expanded).into_any_element()
+        };
+        #[cfg(not(all(feature = "godex-preview", not(target_os = "android"))))]
+        let title = summary_text(summary, expanded);
         let line = div()
             .id(("noise-fold", leader_id as usize))
             .flex()
             .items_center()
             .gap_2()
-            .py_1()
+            .map(|line| if preview { line.py_0p5() } else { line.py_1() })
             .text_size(px(ui_size(12.)))
             .text_color(rgb(MUTED))
             .cursor(CursorStyle::PointingHand)
@@ -246,7 +272,7 @@ impl RootView {
                 11.,
                 MUTED,
             ))
-            .child(summary_text(summary, expanded))
+            .child(title)
             .when(summary.running > 0, |el| {
                 el.child(
                     Spinner::new(("noise-fold-spinner", leader_id as usize))
@@ -255,7 +281,10 @@ impl RootView {
                 )
             })
             .when(summary.errors > 0, |el| {
-                el.child(div().text_color(rgb(DANGER)).child(match summary.errors {
+                let badge = div()
+                    .text_color(rgb(DANGER))
+                    .when(preview, |el| el.flex_none());
+                el.child(badge.child(match summary.errors {
                     1 => label("1 error", "1 个错误").to_owned(),
                     n => format!("{n} {}", label("errors", "个错误")),
                 }))

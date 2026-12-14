@@ -153,6 +153,10 @@ impl AppState {
             self.push_log("creating session…".into());
         } else if let Some(sid) = self.active.clone() {
             let mut payload = json!({"text":text});
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            if !self.attach_task_context(&ws_key, &sid, &mut payload, cx) {
+                return false;
+            }
             if !attachments.is_empty() {
                 payload["attachments"] = json!(attachments);
             }

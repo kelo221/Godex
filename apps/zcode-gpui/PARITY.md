@@ -1,5 +1,50 @@
 # GPUI Frontend Parity Plan
 
+## Godex desktop preview (2026-12-14)
+
+Use the [preview build and checks](../../docs/superpowers/godex-preview-test.md)
+and [migration acceptance gates](../../docs/superpowers/specs/2026-12-14-godex.md).
+The desktop feature `godex-preview` shares a Codex account snapshot between
+the sidebar, General and Usage stats. It keeps chat traffic on the current
+backend. The native Codex bridge and code cells have separate tests.
+
+Settings → Memory → Check parity compares local v2 summaries and explicit
+notes from `CODEX_HOME` (default `~/.codex`) with Godex. Check at startup
+defaults to off and never imports. Filter by project or choose all projects.
+Import missing only adds new resources. Review changes shows both copies
+before an update or a conflict replacement. The backup folder is
+`%LOCALAPPDATA%/Godex/memory-backups` on Windows and `~/.godex/memory-backups`
+elsewhere. Deleting a source record never deletes a Godex copy.
+
+The Godex Codex home owns `memories_v2/extensions/godex_import`.
+Comparison matches IDs and exact content. It does not infer that differently
+worded summaries describe the same event. Native v2 consolidation may later
+use these records when enabled in a regular Codex session. The account
+preview and temporary child threads do not run consolidation.
+
+The preview uses Nosferatu and Geist. A 780 px maximum reading column
+shares the window with an adaptive Agents dock. The composer groups Add
+and permissions on the left and selectors, dictation and Send on the right.
+The [Agents checks](../../docs/superpowers/godex-agents-test.md) cover
+drilling into nested work without losing a draft. The
+[activity checks](../../docs/superpowers/godex-activity-test.md) cover
+folded successes, visible approvals and failures, and detail access.
+
+## Standalone GPUI source (2026-12-14)
+
+Desktop, its test build, the vendored Ely component library and the Android
+client use one pinned revision of https://github.com/zed-industries/gpui
+(v0.3.0). The app manifests select the revision and the two application lockfiles
+record the resolution. Only desktop links the upstream platform selector.
+Android enters through its own gpui_android platform and renderer, without a
+patched selector. Preserve desktop window startup, text input, rendering,
+clipboard, shortcuts, themes, remote interaction and all existing app data.
+This dependency change does not switch the running backend.
+
+Acceptance: check both Cargo graphs for a single official GPUI and no Zed
+monorepo dependency, run the desktop tests and cross-check the Android library
+on aarch64. Verify the app builds with locked dependencies.
+
 Status: **action-level audit updated 2026-10-06**. The first Settings/safety slice is
 implemented; the broader parity backlog is not complete. This file is the domain spec
 for `apps/zcode-gpui`: update it before changing behavior. Current status and evidence
@@ -140,7 +185,7 @@ and `apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/` at v3.18.2.
 - **Unknown interaction kinds.** Pending interactions are classed as permission, userInput,
   workspaceHookReview or unsupported (`InteractionKind`). An unsupported kind (upstream
   `pluginInstall`, or anything newer) gets a neutral card titled "Unsupported request" with
-  "This request isn't supported in GCode yet" / "GCode 暂不支持此请求", and never the
+  "This request isn't supported in Godex yet" / "Godex 暂不支持此请求", and never the
   workspace-hook text. It shows a button only when its own payload offers a deny-kind option or one
   whose id is decline/cancel/deny/skip/dismiss; that button sends that `optionId`. Nothing is
   guessed: the CLI ignores `pluginInstall` answers from clients that did not opt in with
@@ -496,8 +541,9 @@ and `apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/` at v3.18.2.
 ## Voice slice (2026-10-16, GPUI-only)
 
 - New GPUI-only feature with no Electron counterpart: a `Speak` tool lets the main agent talk
-  to the user aloud on the PC (Kokoro TTS in the `apps/zcode-voice` sidecar), plus fallback
-  lines for permission, question and plan-approval prompts. Settings › Voice is desktop-only.
+  to the user aloud on the PC using in-process English Phonon, plus fallback lines for
+  permission, question and plan-approval prompts. Settings › Voice is desktop-only and uses
+  one default voice; legacy voice IDs normalize on read and persist at the next ordinary save.
   The full spec is [VOICE.md](VOICE.md).
 
 ## Long paste, composer caret, tok/s and phone touch slice (2026-10-16)
@@ -557,7 +603,7 @@ and `apps/zcode-cli/packages/bootstrap/src/zcode-protocol-v4/` at v3.18.2.
 
 - **Browser tool works through your own browser.** `interaction/browserList` returns one
   `type: "extension"` descriptor per connected Helium/Chrome profile, and `browserExecute`
-  runs in that browser through the ZCode extension and `zcode-browser-host`. With no
+  runs in that browser through the Godex extension and `zcode-browser-host`. With no
   browser connected the replies are unchanged (`{browsers: []}`, fast failure). Spec, owners,
   event order and security: `BROWSER_BRIDGE.md`.
 - **Shared command layer.** Desktop's Electron-free browser commands moved unchanged into
@@ -801,9 +847,25 @@ Current results under this rule:
 - The full Services Host runs under Bun from source through `scripts/services_host.ts`,
   which supplies the build-time version and production Built-in Provider release before
   loading the unchanged `packages/server/src/entry-stdio.ts`. No backend file changed.
-  `services_launch.rs` prefers it, keeping env overrides and the installed-Desktop bundle as
-  fallbacks. All ten ignored real-Host tests pass with the prebuilt bundle removed; measured
-  working set is about 156 MiB (Desktop runtime: 190–194 MiB).
+  `services_launch.rs` uses the agent launcher's Bun lookup for both source and bundle.
+  An explicit `ZCODE_GPUI_SERVICES_BUNDLE` selects a built entry. Otherwise source takes
+  precedence over the repository bundle. Missing Bun fails before spawning a process.
+  Services tests and smoke scripts also use Bun exclusively.
+- Services RPC startup tests use a real descendant that keeps the output pipe open.
+  A malformed hello, invalid Initialize or truncated header must signal its specific
+  reader error within two seconds. Silent peers must hit the correct phase watchdog.
+  In every case the exit observer must verify the whole tree and the heartbeat must stop.
+
+  ```text
+  Bun peer → descendant ready → malformed input or silence → reader error or watchdog
+  process owner → terminate and reap tree → exit observer → verify stopped heartbeat
+  ```
+- Browser command and extension tests run through Vitest on Bun. Use native module
+  imports, verify Bun in each worker and select only source tests, excluding build output.
+- The isolated Subagents smoke must correlate user markers with the Agent tool and its
+  model-visible profile listing in conversation reminders. The Host writes revision one,
+  session A starts, the Host writes revision two while A runs, session B sees revision
+  two on the same CLI and A's next turn still sees revision one.
 - Subagents opt-in is persisted in a GPUI-owned `gpui_profile_consent.json`. Entering
   Settings › Subagents starts the Host; leaving or 60 s idle stops it; Resume is one click.
 - The native executable (isolated, populated) rendered the inventory and the edit form
@@ -840,9 +902,7 @@ rewrite and unsupported cross-process coexistence are disclosed, not claimed sol
 
 ## 1. Goal, scope, guardrails
 
-**Stack note (2026-10-03):** `gpui` is now pinned to the exact zed revision that
-`ely-gpui-component` targets (git rev `1a28cff`, 2026-09-27) so both build one shared
-gpui; `gpui_platform::application()` replaces the removed `Application::new`. ely is
+**Stack note (2026-12-14):** Desktop and Ely share standalone GPUI v0.3.0. `gpui_platform::application()` replaces the removed `Application::new`. ely is
 initialized in `main.rs` with its assets/fonts. The serialized preference owner applies
 Ely mode/font scale and the legacy semantic color/typography adapters together. New
 Settings controls use Ely directly; legacy views remain incrementally migrated.

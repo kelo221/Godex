@@ -34,6 +34,7 @@ pub struct Composer {
     pub(crate) placeholder: &'static str,
     /// Empty conversation: Desktop's new-task placeholder instead of follow-up.
     pub(crate) new_task: bool,
+    pub(crate) desktop_preview: bool,
     pub(crate) attachments: Vec<AttachmentRef>,
     pub(crate) temp_owned: Vec<PathBuf>,
     pub(crate) chips: ChipTable,
@@ -57,6 +58,7 @@ impl Composer {
             single_line: false,
             placeholder: "Ask for follow-up changes",
             new_task: false,
+            desktop_preview: false,
             attachments: Vec::new(),
             temp_owned: Vec::new(),
             chips: ChipTable::default(),

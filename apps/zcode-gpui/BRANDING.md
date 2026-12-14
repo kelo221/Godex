@@ -1,15 +1,16 @@
-# GCode branding
+# Godex branding
 
-GCode is this fork's name for the GPUI client (desktop and Android) and for the
-agent identity in the CLI system prompt. This file is the spec for the name, the
-theme, the fonts and the logo.
+Godex is the name of the GPUI client on desktop and Android and of its
+browser extension. This spec covers the name, theme, fonts and logo.
 
 ## Name
 
-- **GCode** in every user-visible string: window title, notifications, settings
-  text, errors, i18n values (`packages/ui/src/i18n/locales/*.ts` →
-  `i18n_cache.json`), the Android launcher label, release notes, and the model's
-  identity line ("You are GCode, an interactive coding agent").
+- Use **Godex** in the window title, notifications, settings, errors, composer
+  placeholders and Android launcher. Use **Godex Browser Use** for the extension
+  and **Godex** for its default tab group.
+- Preserve historical GCode data labels and the legacy backend identity.
+  Settings that detect a running official ZCode Desktop instance must name
+  that application so users know which window to close.
 - **Unchanged internal identifiers**, so existing installs, settings and pairing keep
   working:
   - `~/.zcode` and `setting.json` keys;
@@ -17,40 +18,38 @@ theme, the fonts and the logo.
   - `ZCODE_*` environment variables;
   - the `zcode://`, `zcode-gpui://` and `zcode-file:` schemes;
   - the single-instance mutex and registry keys;
+  - the OS keyring service, extension key and native messaging host;
   - the Android `applicationId`;
   - HTTP headers and the `ZCode Protocol` name;
   - the paths used to locate the official app (`Programs\ZCode`, `ZCode.exe`, …).
 
 ## Theme
 
-The app has one theme: [Dracula](https://draculatheme.com/contribute). There is no
-light theme and no theme setting. A stored `theme` / `themePreference` value is
-left in `setting.json` (the official app shares that file) but is not read. The
-switch-theme command is not bound.
+The shared GPUI theme is **Nosferatu**. The base, divider and nine colors
+are sampled from the supplied screenshot. Secondary surfaces are derived
+for this app. Keep existing stored theme preferences untouched.
 
-| Token (`ThemePalette`) | Value |
+| Token | Value |
 | --- | --- |
-| background | `#282a36` |
-| sidebar, panel, input | `#21222c` |
-| window_frame | `#191a21` |
-| card, menu | `#343746` |
-| selected, selection, border, tag, menu_hover, accent | `#44475a` (Current Line) |
-| border_hover, subtlest | `#6272a4` (Comment) |
-| foreground | `#f8f8f2`; subtle = 60 % |
-| inverse (text on fills) | `#282a36` |
-| brand (primary buttons) | Purple `#bd93f9` |
-| info, link | Cyan `#8be9fd` |
-| success | Green `#50fa7b` |
-| warning | Orange `#ffb86c` |
-| destructive | Red `#ff5555` |
-| reasoning | Purple |
-| tool | Yellow `#f1fa8c` |
-| user | Pink `#ff79c6` |
-| diff add / del / hunk | Green / Red / Purple, translucent |
+| background, panel, inverse | Coffin black `#171a1c` |
+| sidebar, window frame | `#121517` |
+| border | `#25282a` |
+| card, input, menu | `#262a2d` |
+| selection, selected, menu hover, tag, accent | `#353a3e` |
+| foreground | Bone `#d2d0cb` |
+| subtle, subtlest, comments, border hover | Dust `#9fa5ad` |
+| destructive | Dried blood `#fd7b6a` |
+| brand, properties | Candle flame `#c8a273` |
+| tool, strings | Lantern `#f1c760` |
+| success, functions | Moss `#cfdac3` |
+| info, link, types | Moonlight `#8fa8b4` |
+| reasoning, numbers | Plague `#b2a5bb` |
+| warning, user, keywords | Dried rose `#ec933f` |
+| diff add, deletion, hunk | translucent Moss, Dried blood, Plague |
 
-- **Code blocks:** `assets/syntax/Dracula.tmTheme` (MIT, dracula/textmate).
-- **Terminal and Ely's ANSI slots:** `DRACULA_ANSI` in `src/shared/theme_palette.rs`.
-- **Ely syntax colours:** follow the same palette.
+Use the same hues for Markdown code blocks, Ely syntax and charts, and
+`NOSFERATU_ANSI` for terminal colors. Keep text contrast at least 4.5:1 on
+the base and card surfaces. Preserve true color and extended ANSI indices.
 
 ## Fonts
 
@@ -62,8 +61,10 @@ runs right after `ely_gpui_component::init`. Ely's `Theme.font_family` and
 
 ## Logo
 
-- **Source:** `assets/brand/gcode.svg`, 512×512. It is a rounded Dracula tile
-  holding a purple-to-pink "G" stroke and a green block cursor.
+- **Source** — `assets/brand/gcode.svg`, 512×512. The G has a diagonally cut
+  terminal and a flat crossbar, with a Candle flame to Dried rose gradient
+  on a rounded Coffin black tile. Keep a visible gap between the Moss block
+  cursor and the crossbar even in the 16 px Windows icon.
 - **In-app mark:** `assets/brand/gcode-mark.svg` is the same mark without the tile.
   It appears above the draft greeting. `draft_greeting.rs` rasterises it at
   exactly display size × window scale factor. Passing the SVG path to `img()`
@@ -73,9 +74,13 @@ runs right after `ely_gpui_component::init`. Ely's `Theme.font_family` and
   frames. `build.rs` embeds it as icon resource id 1 (`assets/brand/gcode.rc`),
   which is the id gpui's window class loads. `scripts/package-gpui.mjs` also copies
   it next to the exe.
-- **Android:** adaptive icon in `apps/zcode-gpui-android/android/app/src/main/res`.
-  The foreground and monochrome VectorDrawables are the same paths scaled into the
-  108 dp canvas. The background is `#282a36`.
+- **Android** — The adaptive icon in `apps/zcode-gpui-android/android/app/src/main/res`
+  uses the same paths for its foreground and monochrome layers. Center the
+  artwork inside the 66 dp safe circle on the 108 dp canvas. Use Coffin black
+  for the background.
+- **Browser extension** — Rasterize the same tile into 16, 32, 48 and 128 px
+  PNGs under `apps/zcode-browser-extension/icons`. The extension build copies
+  these files alongside its manifest and service worker.
 
 To regenerate the ICO after editing the SVG, use ImageMagick 7 (librsvg delegate):
 

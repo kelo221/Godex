@@ -3,18 +3,16 @@ name = "zcode-gpui"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "GCode: native GPUI frontend for the ZCode agent backend"
+description = "Godex native desktop with a Codex app-server preview and GCode compatibility"
 # src/bin/zcode-browser-host.rs is a second binary; `cargo run` means the app.
 default-run = "zcode-gpui"
 
+[features]
+godex-preview = ["dep:godex-codex-bridge", "dep:jiff", "tokio/macros"]
+
 [dependencies]
-# gpui: pinned to the exact zed revision that ely-gpui-component targets so both
-# crates build ONE shared gpui (cargo cannot unify a crates.io and a git source
-# of the same crate, and the platform backends only exist in the zed repo). The
-# previous crates.io 0.2.2 pin (2025-10) was a year behind zed main, which made
-# third-party gpui component libraries impossible to mount.
-gpui = { git = "https://github.com/zed-industries/zed", rev = "c408f8efc41e51099a031d98190be773d7a5e713" }
-gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "c408f8efc41e51099a031d98190be773d7a5e713" }
+# Standalone GPUI v0.3.0. Keep Ely and Android on this same revision.
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9" }
 # UI component library (MIT / Apache-2.0) driving the visual language; see
 # THIRD-PARTY-NOTICES.md. Vendored at rev 2f8b2f6 (vendor/ely-gpui-component/VENDORED.md)
 # because its git repository is no longer reachable.
@@ -43,9 +41,19 @@ notify = { version = "8", default-features = false }
 # Secrets vault (SECRETS.md): the OS secret store — Windows Credential Manager,
 # macOS Keychain, Linux Secret Service (pure-Rust zbus). The phone holds no secrets.
 [target.'cfg(not(target_os = "android"))'.dependencies]
+godex-codex-bridge = { path = "../../crates/codex-bridge", optional = true }
+jiff = { version = "0.2", optional = true }
+gpui_platform = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9" }
 keyring = "4.2"
 # Dictation (DICTATION.md): microphone capture streamed to the user's Hex app.
 cpal = "0.18"
+# Voice (VOICE.md): local CPU synthesis; only the JSON tokenizer needs `hf`.
+ptts = { version = "=0.8.5", default-features = false, features = ["hf"] }
+rodio = { version = "0.23", default-features = false, features = ["playback"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-webpki-roots"] }
+tokio = { version = "1", features = ["fs", "io-util", "net", "rt", "time"] }
+
+tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
@@ -71,7 +79,7 @@ windows = { version = "0.62", features = [
 ] }
 
 [dev-dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", rev = "c408f8efc41e51099a031d98190be773d7a5e713", features = ["test-support"] }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "531fd5df2f7fb9c6f8406f885c5254dfa5755ba9", features = ["test-support"] }
 
 [build-dependencies]
 serde_json = "1"

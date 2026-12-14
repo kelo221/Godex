@@ -93,10 +93,16 @@ impl RootView {
         })
         .variant(ButtonVariant::Ghost)
         .size(ControlSize::Sm)
-        .on_click(cx.listener(|this, _, _, cx| {
+        .on_click(cx.listener(move |this, _, _, cx| {
             cx.stop_propagation();
             this.dock_open = true;
             this.dock_tab = DockTab::Review;
+            #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+            if counts.subagents > 0 && counts.bash + counts.workflows == 0 && this.desktop_tools(cx)
+            {
+                this.dock_tab = DockTab::Agents;
+                this.agent_dock = Default::default();
+            }
             this.agents_expanded = true;
             cx.notify();
         }));

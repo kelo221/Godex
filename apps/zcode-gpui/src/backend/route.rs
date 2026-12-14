@@ -63,6 +63,12 @@ impl AppState {
             FrameDecision::Apply => {
                 let voice_before = self.voice_before_frame(&frame.topic);
                 let plan_before = self.plan_transition_before_frame(&frame.topic);
+                #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                let was_running = frame
+                    .topic
+                    .strip_prefix("conversation/")
+                    .and_then(|sid| self.conversations.get(sid))
+                    .is_some_and(|c| c.phase_running());
                 // The cursor advances only after a successful, complete
                 // application (review finding 3).
                 if let Err(e) = self.apply_payload(&frame, &kind) {
@@ -79,6 +85,8 @@ impl AppState {
                 {
                     self.reconcile_workflow_settings(&key, sid, kind == "snapshot");
                     self.reconcile_plan_override(sid, plan_before);
+                    #[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+                    self.task_frame(&key, sid, &frame.payload, was_running, cx);
                 }
             }
         }

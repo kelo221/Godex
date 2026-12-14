@@ -295,8 +295,8 @@ impl RootView {
                 settings_row(
                     label("Tasks", "任务"),
                     Some(label(
-                        "Delete tasks, with their subagents, idle for longer than this. Running or open tasks are never deleted. Cleanup runs shortly after GCode starts.",
-                        "删除闲置超过此时长的任务及其子智能体。运行中或已打开的任务不会被删除。GCode 启动后不久自动清理。",
+                        "Delete tasks, with their subagents, idle for longer than this. Running or open tasks are never deleted. Cleanup runs shortly after Godex starts.",
+                        "删除闲置超过此时长的任务及其子智能体。运行中或已打开的任务不会被删除。Godex 启动后不久自动清理。",
                     ).into()),
                     task_select,
                     ControlWidth::Default,

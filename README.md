@@ -1,107 +1,86 @@
-# GCode: a ZCode fork with a native GPUI client and agent improvements
+<p align="center">
+  <img src="apps/zcode-gpui/assets/brand/gcode-mark.svg" width="88" height="88" alt="Godex">
+</p>
 
-> **Unofficial.** GCode is a personal fork of [zai-org/ZCode](https://github.com/zai-org/ZCode). It is not an official ZCode product and is not supported by the ZCode team.
+# Godex
 
-This README only covers what the fork adds. For ZCode itself (the Electron desktop app, the Web client, the CLI distribution, packaging, configuration and the project notice), see the [upstream repository](https://github.com/zai-org/ZCode) and its README.
+Godex is a native Rust desktop for coding with agents. It pairs a [GPUI](https://github.com/zed-industries/gpui) interface with a private build of the [OpenAI Codex app server](https://github.com/openai/codex) and includes an Android remote and a browser extension.
 
-The fork tracks upstream releases (currently v3.18.2) and keeps its changes on `main`. The Electron desktop app and the Web client are left as upstream ships them.
+> [!IMPORTANT]
+> **Migration preview.** You can sign in with ChatGPT, see your Codex usage and compare memories in the preview. **Sending a chat still uses the GCode runtime and its configured provider.** Signing in to Codex does not switch the model handling your messages. Keep using [legacy/gcode](https://github.com/kelo221/Godex/tree/legacy/gcode) if you want the last committed GCode version.
 
-## What the fork adds
+## What you can try
 
-### A native desktop client: GCode (`apps/zcode-gpui`)
+| In the desktop preview | What it does |
+| --- | --- |
+| **Settings → General → Godex account preview** | Choose **Check account**, then **Sign in** to use the native ChatGPT flow. Godex launches the pinned server privately and checks model availability. No separate Codex CLI installation is required. |
+| **Weekly limit** | The sidebar bar shows the percentage **remaining**. Hover to see the countdown and local reset time when Codex supplies them. |
+| **Settings → Memory** | Compare supported notes from your existing Codex home, review differences and import selected missing memories into Godex. Conflicts stay available for review. |
+| **Tasks** | Open an existing desktop chat and expand the checklist above the composer. Add, reorder, edit or check off tasks. Unfinished steps and reported subagent work persist per conversation and are included as context on follow-ups. |
+| **Agents and activity** | Inspect running agents in a side panel. Quiet mode folds routine activity while keeping plans, questions and replies visible. The interface uses Geist and the Nosferatu palette. |
 
-GCode is a Rust frontend built with GPUI (Zed's UI framework) that talks to the unchanged ZCode CLI app-server over stdio. It does not need Electron, so it uses about 300 MB less memory than the Electron desktop app and less CPU. See [apps/zcode-gpui/README.md](apps/zcode-gpui/README.md) for setup, features and current gaps compared with the desktop app.
+The [Android remote](apps/zcode-gpui-android/README.md) connects to your desktop. The [browser extension](apps/zcode-browser-extension/README.md) works with the native browser host. Both retain their existing installation IDs.
 
-Highlights beyond a plain port:
+### What still runs separately
 
-- **Noise-free transcript.** A composer toggle (on by default) folds runs of tool calls into one line and keeps agent text, todo updates, questions, plans and thinking visible. Thinking is shown open in a muted style.
-- **Browser Use in your own browser.** The agent's browser tool drives tabs in Helium or Google Chrome through a ZCode extension ([apps/zcode-browser-extension](apps/zcode-browser-extension/README.md)) and a small native host. See [BROWSER_BRIDGE.md](apps/zcode-gpui/BROWSER_BRIDGE.md).
-- **Voice.** Optionally, the main agent gets a `Speak` tool and says a short sentence on your PC when it needs you or finishes. Speech is generated locally by [apps/zcode-voice](apps/zcode-voice/README.md) (Kokoro). See [VOICE.md](apps/zcode-gpui/VOICE.md).
-- **Phone remote control.** An Android build of the same window ([apps/zcode-gpui-android](apps/zcode-gpui-android/README.md)) pairs with the desktop over the local network by QR code. See [REMOTE_CONTROL.md](apps/zcode-gpui/REMOTE_CONTROL.md).
-- **System prompt override.** Settings › System prompt replaces the main agent's system prompt for every workspace.
-- **Secrets vault instead of `.env` files.** Settings › Secrets stores tokens in the OS secret store (Windows Credential Manager, macOS Keychain, Linux Secret Service) and keeps only their names on disk. They reach the agent's Bash commands and stdio MCP servers as environment variables, for every workspace or only the ones you pick, and survive rebuilds. Any secret value in tool output is replaced with `***` before the model or the transcript sees it. See [SECRETS.md](apps/zcode-gpui/SECRETS.md).
-- **Agent branches review.** The Review pane lists branches produced by isolated subagents (see below) and shows their diff against the commit they started from, read-only.
-- **Idle unload that respects background work.** Inactive workspaces unload their agent after 10 minutes, but not while background subagents, shells or workflows are still running.
-- **Provider management.** Settings › Model settings has the desktop "Model Provider" section for API-key providers. You can add, edit, enable and delete providers, add, reorder and test their models, and start from a template. Edits go through the CLI. See [PROVIDER_SETTINGS.md](apps/zcode-gpui/PROVIDER_SETTINGS.md).
-- **Running agents in the Review pane.** Each running subagent card shows its model, elapsed time, current todo and progress. The Git file list sits behind a one-line branch and change summary.
-- **Mention chips.** Task (`#`), skill (`$`), file, folder and plugin references show as chips in the composer and in sent messages, as in Electron. The text sent to the agent is unchanged.
-- **Fast `@` file search for large projects.** A per-workspace file index is built in the background and kept up to date by a file watcher. It honours `.gitignore`, `.ignore` and `.zcodeignore`, has no depth or file-count limit, and skips Unity and build folders and `*.meta` files. Results are ranked fzf-style: word starts, camelCase humps and consecutive letters score highest, so `pmgr` finds `PlayerManager.cs`. Electron's ranking is simpler.
-- **Sidebar ready at startup.** The newest tasks of every project and of Tasks are cached and shown immediately. The Tasks agent and the agents of folders you left open start in the background and preload their 3 newest tasks. Projects are ordered by their latest task activity, and a running task doesn't make projects swap places.
-- **Text selection and editing.** A whole Markdown reply can be selected across paragraphs, and right-click offers Copy as Markdown. The composer has undo/redo, Up-arrow recall and visual-line navigation. Shortcuts hide the sidebar (Ctrl+B), zoom (Ctrl+= / - / 0) and go to the previous or next task (Ctrl+Shift+[ / ]).
-- **Local images in replies.** `![alt](path)` images that point at absolute local paths or `file://` URLs show as thumbnails under the assistant's reply.
-- **Unfinished subagent work.** When a subagent stops before finishing, its `<remaining_items>` block shows as an "Unfinished items" list instead of raw tags.
-- **Separate GPUI settings.** GPUI-only preferences live in `~/.zcode/v2/gpui_settings.json`, so they can be changed while the Electron app is running and the desktop never drops them.
+The Rust integration tests exercise restricted Codex agent threads and TypeScript Code Mode with the Codex V8 host. Live Codex chat, approvals, nested agent orchestration and Code Mode still need to be connected to the desktop conversation loop. Workflow, plugin, memory and secret handling need parity checks before switching over. See the [migration specification](docs/superpowers/specs/2026-12-14-godex.md) and [preview acceptance checklist](docs/superpowers/godex-preview-test.md).
 
-### Agent and CLI changes: `apps/zcode-cli`
+## Run the preview from source
 
-GPUI turns these on through optional runtime preferences. The Electron app never sends them, so its behavior is unchanged.
-
-- **Built-in code search.** `FindFiles` (fuzzy path search) and `SearchCode` (plain or regex content search) use an in-process fff index per workspace. The index closes about a minute after the workspace goes idle. Setting: Agent capabilities › Code search.
-- **Diagnostics after edits.** After Edit, Write or ApplyPatch, the agent receives errors and warnings for that file from its language server (rust-analyzer, csharp-ls or typescript-language-server, whichever is on `PATH`). A `Diagnostics` tool runs a full project check. Results state whether they are confirmed, best effort or stale; silence is never reported as a clean file. Spec: [lsp-diagnostics.md](apps/zcode-cli/docs/design/v2/tool/lsp-diagnostics.md).
-- **Worktree isolation for subagents.** `Agent` accepts `isolation: "worktree"`, or an agent file can set `isolation: worktree`. The subagent then works in its own git worktree under `.zcode/worktrees/` on branch `zcode/<agentId>`, starting from HEAD (your uncommitted changes are not included). When it finishes, its changes are committed to that branch, or the worktree is removed if nothing changed, and the parent agent is told how to merge it. In a jj repo (and with `jj` on `PATH`) it gets a jj workspace and bookmark `zcode/<agentId>` instead. Spec: [07-subagent.md](apps/zcode-cli/docs/design/v2/tool/07-subagent.md).
-- **Subagent IDs survive restarts.** `SendMessage` can resume a subagent from its saved metadata after the CLI restarts, a foreground subagent fails, or the conversation is compacted. A `ListAgents` tool lists a session's subagents.
-- **Agents use the index for searching.** When code search is on, the agent, Explore subagents and custom agents that list Grep/Glob are pointed at `FindFiles`/`SearchCode` instead of `grep`/`find` through Bash.
-- **A closing `Speak` ends the turn.** A reply that comes with only `Speak` calls no longer triggers another model request.
-- **In-memory secrets for tools.** A `secrets/sync` request hands the agent the secrets from GPUI's vault. It never writes them to disk or logs them. It adds them to Bash and stdio MCP environments and masks their values in tool results, tool errors and live tool output.
-
-These apply to every client:
-
-- **`Compact` tool.** The main agent and subagents can compact their own context when you (or the parent agent) ask them to. `SendMessage` also works in plan mode, and a resumed agent still can't write.
-- **"Send now" keeps subagents running.** Sending a message mid-turn used to cancel foreground subagents. They now move to the background, report back when done, and the next turn is told not to start them again. Stop still cancels them.
-- **Subagents keep working after auto-compaction.** Subagents used to quit soon after compacting, claiming their "budget is spent". Their compaction summary now keeps the original brief and a checklist of unfinished work. They end unfinished work with a `<remaining_items>` list, and the parent is told to continue them with `SendMessage`. Usage reports say plainly that the token figures are not a budget.
-- **`ReadSessionContext` runs on the Explore model**, when one is configured, instead of the turn's main model.
-- **Sessions no longer break permanently on two provider errors.** Empty assistant turns are no longer replayed to Anthropic (a 400 "text content blocks must be non-empty"). Pasted BMP/ICO/TIFF images are converted to PNG, and every image part sent to a model declares a media type the provider accepts. Sessions already hit by either error recover.
-- **Telemetry is off.** The CLI's OpenTelemetry export is hard-disabled and cannot be turned back on by environment variables. GPUI sends no telemetry of its own.
-
-### Tooling
-
-- **Bun instead of pnpm and Node.** The root `package.json` declares `bun@1.4.3`. `bun run typecheck:fast` is an advisory type check with Bun's TypeScript 7 checker; `bun run typecheck` (tsc) stays the gate.
-- **Root scripts are GPUI-only.** The root `package.json` keeps only the scripts GPUI and its bundled CLI use: run/package GPUI, CUA build, typecheck/lint/format, architecture check and `dep:refs`. The Electron, web, E2E and release scripts were removed. `bun run verify:pre-push` (the pre-push hook) runs `cargo fmt --check` and clippy on GPUI.
-- **Compiled backend (prototype).** `apps/zcode-gpui/scripts/build_backend.ts` compiles the CLI app-server into a single executable with `bun build --compile`.
-- **`packages/browser-commands`.** Browser commands moved out of the Electron package so the extension and the desktop app share them.
-
-## Download (Windows)
-
-Windows x64 builds are on the [Releases page](https://github.com/kelo221/ZCode/releases). Unzip anywhere and run `zcode-gpui.exe` (GCode). The zip includes the compiled CLI backend, the browser extension and native host, and the voice program, so no checkout, Node or Bun is needed. The executables are not code-signed.
-
-Releases are built by [gpui-release.yml](.github/workflows/gpui-release.yml). Pushing a tag such as `gpui-v3.16.2-1` (upstream version, then the fork's build number) publishes one; running the workflow by hand only produces a downloadable artifact.
-
-## Building from source
-
-Requirements: Git, [Bun](https://bun.sh/) 1.4.3 and a Rust toolchain (edition 2024).
+Use Git, Rust via rustup, the platform's native build tools and Bun 1.4.3 or later. On Windows, install the MSVC C++ build tools and Windows SDK. The first server build downloads Rust dependencies and verified V8 artifacts. Node.js is unnecessary for this development path.
 
 ```sh
+git clone --recurse-submodules https://github.com/kelo221/Godex.git
+cd Godex
 bun install --frozen-lockfile --ignore-scripts
-for p in contracts dynamic-workflow adapters shared-types core dynamic-workflow-runtime i18n telemetry bootstrap tui; do
-  (cd apps/zcode-cli/packages/$p && bun run --bun build)
-done
-bun run start:gpui    # restores your own project list (bun run dev:gpui opens this repository)
+bun run build:godex-backend
+bun run dev:godex-account
 ```
 
-To open a specific project as well, run `cargo run --release --manifest-path apps/zcode-gpui/Cargo.toml -- --workspace <absolute_project_path>`. `bun run package:gpui` stages a runnable copy in `dist/zcode-gpui/`. The optional browser extension, native host and voice program have their own build steps in [apps/zcode-gpui/README.md](apps/zcode-gpui/README.md).
+This opens General settings. For compatibility chat, also [build the GCode workspace packages](apps/zcode-gpui/README.md#bun-source-setup) and configure a provider in Model settings. The plain `bun run dev:gpui` command starts the compatibility build without the preview controls.
 
-Models are reached through API-key providers. Add one in Settings › Model settings. Account sign-in (Zhipu account) providers are not supported.
+The preview uses a separate Codex home under `%LOCALAPPDATA%\Godex\codex` on Windows or `~/.godex/codex` elsewhere. Sign in separately, even if you already use the Codex app. Existing GCode conversations and settings stay in their original store.
 
-## Documentation
+## Working on Godex
 
-| Topic                                           | Where                                                      |
-| ----------------------------------------------- | ---------------------------------------------------------- |
-| GPUI client setup, features and troubleshooting | [apps/zcode-gpui/README.md](apps/zcode-gpui/README.md)     |
-| What GPUI covers compared with the desktop app  | [apps/zcode-gpui/PARITY.md](apps/zcode-gpui/PARITY.md)     |
-| GPUI settings                                   | [apps/zcode-gpui/SETTINGS.md](apps/zcode-gpui/SETTINGS.md) |
-| Everything else about ZCode                     | [zai-org/ZCode](https://github.com/zai-org/ZCode)          |
+| Component | Source |
+| --- | --- |
+| Desktop, transcript and composer | [apps/zcode-gpui](apps/zcode-gpui/README.md) |
+| Account, usage, thread permissions and plan events | [crates/codex-bridge](crates/codex-bridge) |
+| TypeScript transform and Code Mode host adapter | [godex-typescript](crates/godex-typescript) · [godex-cells](crates/godex-cells) |
+| Codex source | [upstream/codex](upstream/codex) · [build script](scripts/godex-backend.mjs) |
 
-## Staying in sync with upstream
+The Git submodule records the exact Codex revision. Keep integration changes in Godex. A frontend edit only requires rebuilding the frontend. With `cargo-gc` installed, you can pass `--gc` to `bun run build:godex-backend`.
 
-Upstream is the `upstream` remote and is merged into `main` on each release:
+### Existing clones
+
+If your checkout still points at GCode, update its origin and initialize the new submodule after pulling the migration.
 
 ```sh
-git fetch upstream
-git merge upstream/main
+git remote set-url origin https://github.com/kelo221/Godex.git
+git switch main
+git pull --ff-only
+git submodule update --init -- upstream/codex
 ```
 
-Upstream edits to `README.md` and `README.en.md` will conflict with this file. Keep this README and keep `README.en.md` deleted.
+### Updating Codex
 
-## License
+Fetch in the submodule and replace `REVIEWED_SHA` below with the commit you want to test. Stage the new pin before building. The build checks that the checkout matches the Git index and has no tracked edits. Avoid merging Codex's main branch into the Godex tree.
 
-Apache-2.0, like upstream; see [LICENSE](LICENSE) and [NOTICE.md](NOTICE.md). The optional voice program `apps/zcode-voice` is a separate GPL-3.0-or-later executable because it statically links eSpeak NG. GPUI only starts it and talks to it over stdin/stdout.
+```sh
+git -C upstream/codex fetch origin
+git -C upstream/codex switch --detach REVIEWED_SHA
+git add upstream/codex
+bun run test:godex-sources
+bun run build:godex-backend
+bun run test:godex
+cargo test --locked --manifest-path apps/zcode-gpui/Cargo.toml --features godex-preview
+```
+
+Review the [desktop](apps/zcode-gpui/PARITY.md), [agent panel](docs/superpowers/godex-agents-test.md) and [activity](docs/superpowers/godex-activity-test.md) checks before committing a new pin.
+
+## Origins and licenses
+
+Godex is an independent community project. It grew out of GCode, a fork of [ZCode](https://github.com/zai-org/ZCode). The original history and several internal names remain for compatibility. OpenAI, Z.ai and Zed do not maintain this project.
+
+See [LICENSE](LICENSE), [NOTICE](NOTICE.md) and [desktop third-party notices](apps/zcode-gpui/THIRD-PARTY-NOTICES.md). The server build includes the license and notices from the pinned Codex source.

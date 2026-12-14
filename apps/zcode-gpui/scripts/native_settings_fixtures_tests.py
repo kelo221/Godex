@@ -38,6 +38,33 @@ class DefaultFixtureLanguageTests(unittest.TestCase):
         (root / LOCK).write_bytes(b"0")
         return root
 
+    @unittest.skipUnless(os.name == "nt" and shutil.which("bun"), "Windows + Bun fixture")
+    def test_chat_selects_model_and_answers_once_after_read(self):
+        from native_chat_fixture import MODEL, seed, start_mock, stop_mock
+        from urllib.request import build_opener, ProxyHandler, Request
+
+        root = self.scratch()
+        mock = start_mock(root, root / "workspace")
+        self.addCleanup(stop_mock, {"mock": mock})
+        seed(root, mock["port"])
+        settings = json.loads((root / "home/.zcode/v2/gpui_settings.json").read_text())
+        choice = settings["gpuiLastComposerModel"]
+        self.assertEqual(choice["provider"], MODEL["providerId"])
+        self.assertEqual(choice["model"], MODEL["modelId"])
+        url = f"http://127.0.0.1:{mock['port']}/v1/chat/completions"
+        opener = build_opener(ProxyHandler({}))
+
+        def stream(messages):
+            body = {"stream": True, "messages": messages, "tools": [{"function": {"name": "Read"}}]}
+            with opener.open(Request(url, data=json.dumps(body).encode()), timeout=5) as response:
+                return response.read().decode()
+
+        messages = [{"role": "user", "content": "Overview"}]
+        self.assertIn("call_visual_1", stream(messages))
+        messages.extend([{"role": "tool", "tool_call_id": "call_visual_1", "content": "readme"},
+                         {"role": "user", "content": "Workspace context"}])
+        self.assertIn("Sample project overview", stream(messages))
+
     def test_default_provider_display_name_is_english_only(self):
         provider = provider_fixture()["config"]["providerConfigRules"]["providerRules"][0]
         self.assertEqual(provider["providerName"], "Native synthetic metadata")

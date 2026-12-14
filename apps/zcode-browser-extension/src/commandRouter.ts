@@ -152,7 +152,7 @@ export class CommandRouter {
           ok: false,
           error: {
             code: "capability_unsupported",
-            message: "Recording is not supported by the ZCode extension",
+            message: "Recording is not supported by the Godex extension",
           },
         });
       case "browserVisibilityGet": {
@@ -202,7 +202,7 @@ export class CommandRouter {
           ok: false,
           error: {
             code: "capability_unsupported",
-            message: "Downloads and file uploads are not supported by the ZCode extension",
+            message: "Downloads and file uploads are not supported by the Godex extension",
           },
         },
         tab,

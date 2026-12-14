@@ -201,12 +201,29 @@ pub fn load_settings_from_path(path: &std::path::Path) -> AppSettings {
     {
         own.overlay(&mut settings);
     }
+    normalize_voice(&mut settings);
     settings
+}
+
+fn normalize_voice(settings: &mut AppSettings) {
+    use crate::shared::voice_settings::DEFAULT_VOICE;
+
+    if let Some(voice) = &mut settings.gpui_voice
+        && voice.voice != DEFAULT_VOICE
+    {
+        voice.voice = DEFAULT_VOICE.into();
+    }
 }
 
 /// Both files, failing instead of falling back to defaults: callers write the
 /// result back, and a guessed default would overwrite the user's values.
 pub(crate) fn read_settings_strict(path: &std::path::Path) -> Result<AppSettings, SettingsError> {
+    let mut settings = read_settings_raw(path)?;
+    normalize_voice(&mut settings);
+    Ok(settings)
+}
+
+fn read_settings_raw(path: &std::path::Path) -> Result<AppSettings, SettingsError> {
     let mut settings = match std::fs::read_to_string(path) {
         Ok(text) => {
             serde_json::from_str::<AppSettings>(&text).map_err(|_| SettingsError::Unreadable)?
@@ -276,9 +293,11 @@ pub(crate) fn update_settings_checked_at(
     desktop_active: impl Fn() -> bool,
     change: impl FnOnce(&mut AppSettings) -> Result<(), SettingsError>,
 ) -> Result<(), SettingsError> {
-    let mut settings = read_settings_strict(path)?;
+    // 先保留磁盘上的旧声音 ID 再归一化，否则前后快照相同，普通保存不会写回迁移结果。
+    let mut settings = read_settings_raw(path)?;
     let mut shared_before = settings.clone();
     let own_before = GpuiOnlySettings::take(&mut shared_before);
+    normalize_voice(&mut settings);
     change(&mut settings)?;
     let mut shared_after = settings;
     let own_after = GpuiOnlySettings::take(&mut shared_after);

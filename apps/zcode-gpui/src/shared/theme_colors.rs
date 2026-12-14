@@ -1,4 +1,4 @@
-//! Compatibility bridge: legacy token identities to the GCode (Dracula) semantic colors.
+//! Compatibility bridge: legacy token identities to the Godex (Nosferatu) semantic colors.
 
 use crate::shared::theme::*;
 
@@ -16,11 +16,11 @@ pub(crate) fn color(token: u32) -> gpui::Rgba {
         TEXT => p.foreground,
         MUTED => p.subtle,
         ACCENT => p.brand,
-        // USER_BLUE and LINK share an identity.
-        USER_BLUE => p.link,
+        USER_BLUE => p.user,
+        LINK => p.link,
         REASONING => p.reasoning,
-        // TOOL, AMBER and WARNING share an identity.
-        TOOL => p.warning,
+        TOOL => p.tool,
+        WARNING => p.warning,
         DANGER => p.destructive,
         SUCCESS => p.success,
         CODE_BG => p.background,

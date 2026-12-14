@@ -5,7 +5,7 @@ use gpui::{AssetSource, SharedString};
 use std::borrow::Cow;
 
 pub(crate) const BRAIN_ICON: &str = "zcode/brain.svg";
-/// Full-colour GCode mark above the draft greeting.
+/// Full-colour Godex mark above the draft greeting.
 pub(crate) const GCODE_MARK: &str = "zcode/gcode-mark.svg";
 /// Its 64×64 source; the greeting rasterises it at device-pixel size.
 pub(crate) const GCODE_MARK_SVG: &[u8] = include_bytes!("../../assets/brand/gcode-mark.svg");

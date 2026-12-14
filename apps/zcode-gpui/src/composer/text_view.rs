@@ -219,6 +219,11 @@ impl Render for Composer {
 
         let placeholder = if self.single_line {
             self.placeholder
+        } else if self.desktop_preview && self.new_task {
+            crate::shared::i18n::label(
+                "Ask anything, @ for context, / for commands",
+                "输入问题，@ 添加上下文，/ 查看命令",
+            )
         } else if self.new_task {
             crate::shared::i18n::t("chat.placeholder.newTask")
         } else {
@@ -232,7 +237,7 @@ impl Render for Composer {
             .cursor(CursorStyle::IBeam)
             .w_full()
             .min_w_0()
-            .min_h(px(44.))
+            .min_h(px(if self.desktop_preview { 36. } else { 44. }))
             .px_1()
             .text_size(px(ui_size(14.)))
             .text_color(rgb(TEXT))

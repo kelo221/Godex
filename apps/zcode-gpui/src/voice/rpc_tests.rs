@@ -94,6 +94,32 @@ fn focused_window_rejects_when_only_unfocused() {
 }
 
 #[test]
+fn failed_worker_rejects_agent_speech_without_queuing_a_retry() {
+    let _guard = RUNTIME_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = install(enabled(false));
+    let (state, _, rx) = speak(&mut app, true, false, "");
+    assert_eq!(reply(&rx)["result"]["reason"], "unavailable");
+    app.update_entity(&state, |s, cx| {
+        let failed = super::VoiceStatus::Failed {
+            code: "audio".into(),
+            message: "No output device".into(),
+        };
+        s.voice.as_mut().unwrap().status = failed.clone();
+        let key = s.workspaces[0].key.clone();
+        let params = json!({ "sessionId": "s1", "message": "Done.", "kind": "done" });
+        assert!(s.route_voice_rpc(&key, &json!(8), "interaction/speak", &params, cx));
+        let voice = s.voice.as_ref().unwrap();
+        assert_eq!(voice.status, failed);
+        assert!(!voice.running());
+        assert!(voice.pending.is_empty());
+    });
+    assert_eq!(
+        reply(&rx)["result"],
+        json!({"accepted":false,"reason":"unavailable"})
+    );
+}
+
+#[test]
 fn blank_message_is_never_sent_to_the_engine() {
     let _guard = RUNTIME_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut app = install(enabled(false));

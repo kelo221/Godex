@@ -187,7 +187,7 @@ fn test_automation_and_offpeak_fail_fast() {
             val["error"]["message"]
                 .as_str()
                 .unwrap()
-                .contains("GCode desktop"),
+                .contains("Godex desktop"),
             "{method}"
         );
     }
@@ -234,7 +234,7 @@ fn test_bot_channel_and_topic_resources_fail_fast() {
             val["error"]["message"]
                 .as_str()
                 .unwrap()
-                .contains("GCode desktop"),
+                .contains("Godex desktop"),
             "{method}"
         );
     }

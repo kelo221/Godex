@@ -219,7 +219,7 @@ socket closed ──────Closed────▶ scope.close: flow closed +
   for 2 s and reads "Allow over Tailscale" from an atomic mirror, never taking the pairing
   lock; the rule is checked again under the pairing lock right before `pair`/`auth` is
   accepted (`not_allowed` otherwise). One wildcard socket instead of one per address,
-  because the LAN address changes with Wi-Fi and Tailscale may start after GCode; both would
+  because the LAN address changes with Wi-Fi and Tailscale may start after Godex; both would
   otherwise need a rebind. The cost is that the port answers SYNs on every interface;
   nothing beyond TCP accept is exposed there.
 - **Tailscale.** The tailnet IPv4 is the local address of a UDP socket "connected" to
@@ -445,7 +445,7 @@ both   bytes ─▶ image_preview::decode ─▶ the same thumbnail and full-win
 - **Attachments:** image attachments render as right-aligned thumbnails under the bubble, read
   by `previewRef ?? ref` on both desktop and phone; other files keep their chip.
 - **Version requirement:** an older desktop refuses `gcode/file/read`; the phone then shows
-  "Desktop GCode is too old to send this image".
+  "Desktop Godex is too old to send this image".
 - **Tests:** `remote/file_read_tests.rs`, `remote/desktop_images_tests.rs` (phone fetch then
   disk-cache hit after one request, attachment cache hit with no request, refusal message) and
   the `user_row` thumbnail test.

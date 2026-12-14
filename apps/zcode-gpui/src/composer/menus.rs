@@ -3,7 +3,7 @@
 //! packages/ui/src/v4/composer/V4ComposerModeControls.tsx + ModelConfigSelect.
 //! The context-window ring leads the row, as in Desktop's model controls.
 //!
-//! Ely hosts render a `Ghost` trigger button and float the panel under it,
+//! Ely hosts render a ghost button or a desktop preview text trigger,
 //! flipping above when the composer sits at the window's bottom edge
 //! (ely `float`/`opens_up`), so the old hand-rolled bottom_full popup is gone.
 
@@ -15,6 +15,9 @@ use ely_gpui_component::buttons::{Button, ButtonVariant};
 use ely_gpui_component::menus::{DropdownMenu, Menu, MenuItem};
 use ely_gpui_component::primitives::{Icon, IconName, Tooltip};
 use gpui::{Context, Entity, IntoElement, ParentElement, Styled, div, prelude::*};
+
+#[path = "godex_selectors.rs"]
+mod godex_selectors;
 
 impl RootView {
     /// Model + thinking-level pickers for the composer's bottom row.
@@ -30,6 +33,7 @@ impl RootView {
         let root = cx.entity();
         // 手机宽度下整行放不下：去掉提供商前缀并隐藏 tok/s，否则末尾溢出出卡片、发送按钮被挤到下一行。
         let compact = self.composer_compact;
+        let preview = crate::app::layout::desktop_preview(self.desktop_tools(cx));
         let (rate, context_window) = {
             let state = self.state.read(cx);
             let conversation = state
@@ -46,6 +50,9 @@ impl RootView {
         #[cfg(test)]
         let tracked: Vec<String> = [
             context_window.is_some().then_some("context-ring"),
+            effective
+                .model_unavailable(&models)
+                .then_some("model-unavailable"),
             (!models.is_empty()).then_some("model-menu-row"),
             (!effective.thought_levels.is_empty()).then_some("thought-menu-row"),
             rate.is_some().then_some("tokens-per-second"),
@@ -62,7 +69,7 @@ impl RootView {
             .justify_end()
             .min_w_0()
             .items_center()
-            .gap_1()
+            .when(!preview, |row| row.gap_1())
             .children(context_window.map(crate::composer::context_ring::context_ring))
             .children(
                 effective
@@ -70,6 +77,10 @@ impl RootView {
                     .then(model_unavailable_marker),
             )
             .children((!models.is_empty()).then(|| {
+                let menu = model_menu(&effective, &models, root.clone());
+                if preview {
+                    return godex_selectors::model(&effective, &models, menu);
+                }
                 DropdownMenu::new(
                     "model-menu",
                     match models
@@ -79,20 +90,20 @@ impl RootView {
                         Some(opt) if compact => opt.name.clone(),
                         _ => effective.trigger_display(&models),
                     },
-                    model_menu(&effective, &models, root.clone()),
+                    menu,
                 )
                 .variant(ButtonVariant::Ghost)
                 .into_any_element()
             }))
             .children((!effective.thought_levels.is_empty()).then(|| {
-                let trigger = div().flex().items_center().child(
-                    DropdownMenu::new(
-                        "thought-menu",
-                        effective.thought_display(),
-                        thought_menu(&effective, root.clone()),
-                    )
-                    .variant(ButtonVariant::Ghost),
-                );
+                let menu = thought_menu(&effective, root.clone());
+                let trigger = div().flex().items_center().child(if preview {
+                    godex_selectors::thought(&effective, menu)
+                } else {
+                    DropdownMenu::new("thought-menu", effective.thought_display(), menu)
+                        .variant(ButtonVariant::Ghost)
+                        .into_any_element()
+                });
                 #[cfg(test)]
                 let trigger =
                     crate::app::test_support::track_children(trigger, vec!["thought-menu".into()]);
@@ -120,20 +131,21 @@ impl RootView {
         let effective: EffectiveConfig = self.state.read(cx).effective_config();
         let root = cx.entity();
         let chip_root = root.clone();
+        let menu = mode_menu(&effective, root);
+        let trigger = if crate::app::layout::desktop_preview(self.desktop_tools(cx)) {
+            godex_selectors::mode(&effective, menu)
+        } else {
+            DropdownMenu::new("mode-menu", mode_label(&effective.mode), menu)
+                .icon(IconName::Shield)
+                .variant(ButtonVariant::Ghost)
+                .into_any_element()
+        };
         let row = div()
             .flex()
             .flex_row()
             .items_center()
             .gap_1()
-            .child(
-                DropdownMenu::new(
-                    "mode-menu",
-                    mode_label(&effective.mode),
-                    mode_menu(&effective, root),
-                )
-                .icon(IconName::Shield)
-                .variant(ButtonVariant::Ghost),
-            )
+            .child(trigger)
             .children(effective.plan_enabled.then(|| {
                 Button::new("plan-marker", crate::shared::i18n::t("mode.plan"))
                     .icon(IconName::Lightbulb)

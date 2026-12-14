@@ -8,6 +8,82 @@ use gpui::{MouseButton, TestApp, px, size};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+#[cfg(all(feature = "godex-preview", not(target_os = "android")))]
+#[test]
+fn godex_controls_follow_the_desktop_composer_order() {
+    let _guard = RUNTIME_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut app = TestApp::with_text_system_and_assets(
+        Arc::new(gpui::NoopTextSystem::new()),
+        Arc::new(ely_gpui_component::Assets),
+    );
+    app.update(|cx| {
+        ely_gpui_component::init(cx);
+        cx.set_global(TestTargets::default());
+        crate::shared::preferences::Preferences::install_at(
+            Default::default(),
+            std::env::temp_dir()
+                .join(uuid::Uuid::now_v7().to_string())
+                .join("setting.json"),
+            Arc::new(|| false),
+            cx,
+        );
+    });
+    let state = app.new_entity(AppState::for_test);
+    app.update_entity(&state, |s, _| {
+        let key = s.workspaces[0].key.clone();
+        s.active_workspace = Some(key.clone());
+        let mut catalog = crate::composer::catalog::WorkspaceConfig::default();
+        catalog.apply_state(&json!({"configOptions":[{"id":"model","currentValue":"test/model",
+            "options":[{"value":"test/model","name":"Sample model","modelThoughtLevels":["high"]}]}]}));
+        s.workspace_configs.insert(key, catalog);
+    });
+    let mut window = app.open_window(|_, cx| RootView::new(state.clone(), cx));
+    window.simulate_resize(size(px(1360.), px(820.)));
+    window.update(|view, window, cx| {
+        view.dictation.phase = crate::dictation::Phase::Listening(String::new());
+        window.bounds_changed(cx);
+    });
+    window.draw();
+    app.read(|cx| {
+        let t = &cx.global::<TestTargets>().0;
+        let controls = [
+            "composer-add",
+            "mode-menu",
+            "composer-noise-free",
+            "model-menu-row",
+            "thought-menu",
+            "dictation-btn",
+            "send-btn",
+        ];
+        for pair in controls.windows(2) {
+            let a = t[pair[0]].center();
+            let b = t[pair[1]].center();
+            assert!(
+                a.x < b.x && (a.y - b.y).abs() <= px(2.),
+                "{pair:?} {a:?} {b:?}"
+            );
+        }
+        assert_eq!(t["send-btn"].size, size(px(28.), px(28.)));
+        assert!(crate::transcript::noise_free::enabled(cx));
+    });
+    for expected in [false, true] {
+        let toggle = app.read(|cx| cx.global::<TestTargets>().0["composer-noise-free"]);
+        window.simulate_click(toggle.center(), MouseButton::Left);
+        window.draw();
+        app.read(|cx| assert_eq!(crate::transcript::noise_free::enabled(cx), expected));
+    }
+
+    let targets = app.read(|cx| cx.global::<TestTargets>().0.clone());
+    window.simulate_click(targets["composer-add"].center(), MouseButton::Left);
+    window.draw();
+    window.draw();
+    app.read(|cx| {
+        let t = &cx.global::<TestTargets>().0;
+        assert!(t.contains_key("composer-attach-files"));
+        assert_eq!(t["composer-noise-free"], targets["composer-noise-free"]);
+    });
+}
+
 #[test]
 fn pointer_queue_restore_goal_and_ended_child_are_reachable() {
     let _guard = RUNTIME_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
